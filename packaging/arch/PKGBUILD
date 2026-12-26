@@ -1,0 +1,154 @@
+# Maintainer: OpenGearManager contributors
+#
+# Builds from the git checkout this file lives in:
+#   cd packaging/arch && makepkg -si
+# Uncommitted changes are not included (makepkg clones the repository). The drivers and the audio
+# mixer have repositories of their own; they are taken from GitHub at the tags below.
+
+pkgname=opengearmanager-git
+_repo=OpenGearManager
+# The plugins with their tags. Repositories are called ogm-plugin-<name>, libraries
+# libogm_plugin_<name>.so. The built-in actions are a plugin of this repository.
+_plugins=(logitech=v0.1.0 mixer=v0.1.0 nvidia=v0.1.0 steelseries=v0.1.0 streamdeck=v0.1.0)
+pkgver=0.1.0.20261226.r1
+pkgrel=1
+pkgdesc="Configure peripherals (Logitech G, Stream Deck, Arctis, NVIDIA, ...): daemon, CLI, desktop app and web UI"
+arch=('x86_64')
+url="https://github.com/OpenGearManager/OpenGearManager"
+license=('MIT')
+# The app links libxkbcommon, libxkbcommon-x11 and libxcb, and opens libwayland-client, libvulkan
+# and libEGL (libglvnd) at run time. ogmd links nothing but glibc and libgcc; its plugins open
+# their libraries themselves or are left out when one is missing (packaging/README.md).
+depends=('glibc' 'libgcc' 'libxcb' 'libxkbcommon' 'libxkbcommon-x11' 'wayland'
+         'vulkan-icd-loader' 'libglvnd' 'hicolor-icon-theme')
+optdepends=('vulkan-driver: draw the app with Vulkan instead of OpenGL'
+            'webkit2gtk-4.1: settings pages that plugins bring (with gtk3)'
+            'gtk3: settings pages that plugins bring (with webkit2gtk-4.1)'
+            'xdg-desktop-portal: file dialogs and the light or dark theme of the desktop'
+            'nvidia-utils: NVIDIA GPU monitoring and tuning'
+            'libpulse: ChatMix for Arctis headsets (pactl)'
+            'pipewire: audio mixer (with wireplumber)')
+# clang: bindings of libpipewire. rust-wasm, lld: the browser build (rustup provides the first
+# and gets the target in prepare()). wasm-bindgen is not here, see prepare().
+makedepends=('git' 'cargo' 'rust-wasm' 'lld' 'clang' 'libpipewire' 'webkit2gtk-4.1' 'gtk3')
+# Called OpenPeripheralsManager until 2026-12-26: replaces that package.
+provides=('opengearmanager' 'openperipheralsmanager')
+conflicts=('opengearmanager' 'openperipheralsmanager' 'openperipheralsmanager-git')
+replaces=('openperipheralsmanager-git')
+options=('!lto' '!debug')
+source=("$_repo::git+file://$(realpath "$startdir/../..")")
+sha256sums=('SKIP')
+for _p in "${_plugins[@]}"; do
+  source+=("git+https://github.com/OpenGearManager/ogm-plugin-${_p%%=*}.git#tag=${_p#*=}")
+  sha256sums+=('SKIP')
+done
+unset _p
+install=opengearmanager.install
+
+pkgver() {
+  cd "$_repo"
+  # With the date, as the number of commits began anew when the repository did (2026-12-26).
+  printf "0.1.0.%s.r%s.g%s" "$(git log -1 --format=%cd --date=format:%Y%m%d)" \
+    "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+}
+
+prepare() {
+  cd "$_repo"
+  export RUSTUP_TOOLCHAIN=stable
+  local host wanted found p
+  host="$(rustc -vV | sed -n 's/host: //p')"
+  # Arch's rust has the wasm target in the package rust-wasm.
+  if command -v rustup >/dev/null; then
+    rustup target add wasm32-unknown-unknown
+  fi
+  cargo fetch --locked --target "$host"
+  cargo fetch --locked --manifest-path ui-native/Cargo.toml \
+    --target "$host" --target wasm32-unknown-unknown
+  for p in "${_plugins[@]%%=*}"; do
+    cargo fetch --locked --manifest-path "../ogm-plugin-$p/Cargo.toml" --target "$host"
+  done
+
+  # The tool must be the exact version of the library in Cargo.lock, which Arch's package is
+  # only by chance. If it is not, build the right one, for this package only.
+  wanted="$(sed -n '/^name = "wasm-bindgen"$/{n;s/version = "\(.*\)"/\1/p}' ui-native/Cargo.lock)"
+  found="$(wasm-bindgen --version 2>/dev/null | cut -d' ' -f2 || true)"
+  if [[ "$found" != "$wanted" ]]; then
+    cargo install wasm-bindgen-cli --locked --version "$wanted" --root "$srcdir/tools" \
+      --target-dir "$srcdir/tools/target"
+  fi
+}
+
+build() {
+  cd "$_repo"
+  # One folder for all: most dependencies are the same, and `ogm` finds the plugins next to it.
+  export RUSTUP_TOOLCHAIN=stable CARGO_TARGET_DIR="$srcdir/target"
+  # Keep the build folder out of the messages of panics.
+  local remap="--remap-path-prefix=$srcdir=." p
+  export RUSTFLAGS="${RUSTFLAGS:-} $remap"
+  cargo build --frozen --release -p ogm-daemon -p ogm-cli -p ogm-web
+  # Plugin libraries the daemon and CLI load at start.
+  cargo build --frozen --release --lib -p ogm-plugin-actions
+  for p in "${_plugins[@]%%=*}"; do
+    cargo build --frozen --release --lib --manifest-path "../ogm-plugin-$p/Cargo.toml"
+  done
+  cargo build --frozen --release --manifest-path ../ogm-plugin-nvidia/Cargo.toml \
+    --features helper --bin ogm-nvidia-helper
+  # The audio mixer in a process of its own (opt-in: OGM_MIXER_OWN_PROCESS=1).
+  cargo build --frozen --release --manifest-path ../ogm-plugin-mixer/Cargo.toml --bin ogm-mixer
+
+  cd ui-native
+  export CARGO_TARGET_DIR="$PWD/target"
+  cargo build --frozen --release -p ogm-ui -p ogm-plugin-page
+  # The browser build. makepkg's flags are for this machine's processor, and RUSTFLAGS would
+  # replace those of ui-native/.cargo/config.toml; the variable of the target adds to them.
+  env -u RUSTFLAGS -u CFLAGS -u CXXFLAGS -u LDFLAGS CARGO_NET_OFFLINE=true \
+    CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS="$remap" \
+    PATH="$srcdir/tools/bin:$PATH" scripts/build-web.sh
+}
+
+package() {
+  cd "$_repo"
+  local target="$srcdir/target/release" p
+  install -Dm755 "$target/ogmd" "$pkgdir/usr/bin/ogmd"
+  install -Dm755 "$target/ogm" "$pkgdir/usr/bin/ogm"
+  install -Dm755 ui-native/target/release/ogm-ui "$pkgdir/usr/bin/ogm-ui"
+  # The app starts it for settings pages of plugins.
+  install -Dm755 ui-native/target/release/ogm-plugin-page \
+    "$pkgdir/usr/lib/opengearmanager/ogm-plugin-page"
+
+  # The UI in a browser (opt-in: ogm-web set-password; systemctl --user enable --now ogm-web).
+  install -Dm755 "$target/ogm-web" "$pkgdir/usr/bin/ogm-web"
+  install -Dm644 -t "$pkgdir/usr/share/opengearmanager/web" ui-native/dist/*
+  install -Dm644 packaging/linux/ogm-web.service "$pkgdir/usr/lib/systemd/user/ogm-web.service"
+
+  # Plugin libraries: the system plugin folder (<exe dir>/../lib/opengearmanager/plugins).
+  for p in actions "${_plugins[@]%%=*}"; do
+    install -Dm755 "$target/libogm_plugin_$p.so" \
+      "$pkgdir/usr/lib/opengearmanager/plugins/libogm_plugin_$p.so"
+  done
+
+  # Its library starts it from its own folder.
+  install -Dm755 "$target/ogm-mixer" "$pkgdir/usr/lib/opengearmanager/plugins/ogm-mixer"
+
+  install -Dm644 packaging/linux/ogm.service "$pkgdir/usr/lib/systemd/user/ogm.service"
+  # GPU tuning as root (opt-in: systemctl enable --now ogm-nvidia-helper.socket).
+  install -Dm755 "$target/ogm-nvidia-helper" "$pkgdir/usr/lib/opengearmanager/ogm-nvidia-helper"
+  install -Dm644 ../ogm-plugin-nvidia/packaging/linux/ogm-nvidia-helper.socket "$pkgdir/usr/lib/systemd/system/ogm-nvidia-helper.socket"
+  install -Dm644 ../ogm-plugin-nvidia/packaging/linux/ogm-nvidia-helper.service "$pkgdir/usr/lib/systemd/system/ogm-nvidia-helper.service"
+  # Virtual keyboard for the actions engine.
+  install -dm755 "$pkgdir/usr/lib/modules-load.d"
+  echo uinput > "$pkgdir/usr/lib/modules-load.d/ogm-uinput.conf"
+  install -dm755 "$pkgdir/usr/lib/udev/rules.d"
+  # From the manifests of the plugin libraries next to `ogm`.
+  "$target/ogm" udev-rules > "$pkgdir/usr/lib/udev/rules.d/70-ogm.rules"
+
+  install -Dm644 packaging/linux/ogm-ui.desktop "$pkgdir/usr/share/applications/ogm-ui.desktop"
+  for size in 32x32 128x128 256x256; do
+    install -Dm644 "packaging/linux/icons/$size.png" "$pkgdir/usr/share/icons/hicolor/$size/apps/ogm-ui.png"
+  done
+  install -Dm644 packaging/linux/icons/ogm-ui.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/ogm-ui.svg"
+
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  # Of the fonts in the app and the browser build.
+  install -Dm644 ui-native/web/fonts/OFL.txt "$pkgdir/usr/share/licenses/$pkgname/OFL.txt"
+}

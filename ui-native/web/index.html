@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>OpenGearManager</title>
+    <style>
+      :root { color-scheme: light dark; }
+      body { margin: 0; overflow: hidden; font-family: system-ui, sans-serif; }
+      /* The canvas GPUI adds to the page. */
+      body > canvas { position: fixed; inset: 0; display: block; width: 100%; height: 100%; }
+      #status { position: fixed; inset: 0; display: grid; place-content: center; text-align: center; }
+      [hidden] { display: none !important; }
+      /* Over the canvas: a session can end while the app is open. */
+      #login {
+        position: fixed; inset: 0; z-index: 2147483647; display: grid; place-content: center;
+        padding: 1rem; overflow: auto; background: light-dark(#fff, #0a0a0a);
+        color: light-dark(#0a0a0a, #fafafa);
+      }
+      #login form {
+        box-sizing: border-box; width: min(24rem, calc(100vw - 2rem)); padding: 1.5rem;
+        display: grid; gap: 0.75rem; border: 1px solid light-dark(#e5e5e5, #333); border-radius: 0.5rem;
+        font-size: 0.9rem; line-height: 1.5;
+      }
+      #login h1 { margin: 0; font-size: 1.25rem; font-weight: 600; }
+      #login p { margin: 0; }
+      #login-text { color: light-dark(#666, #aaa); }
+      #login-error { color: light-dark(#c41c1c, #ff8080); }
+      #login code { padding: 0.5rem; border-radius: 0.25rem; background: light-dark(#f4f4f4, #222); }
+      #login input, #login button { font: inherit; padding: 0.5rem 0.75rem; border-radius: 0.375rem; }
+      #login input { border: 1px solid light-dark(#999, #666); background: transparent; color: inherit; }
+      #login button {
+        border: 0; cursor: pointer; background: light-dark(#171717, #fafafa);
+        color: light-dark(#fff, #0a0a0a);
+      }
+      #login button:disabled { opacity: 0.6; cursor: default; }
+      #login :focus-visible { outline: 2px solid light-dark(#2563eb, #60a5fa); outline-offset: 2px; }
+      #login-fields { display: grid; gap: 0.75rem; }
+    </style>
+  </head>
+  <body>
+    <p id="status" role="status">Loading…</p>
+    <main id="login" hidden>
+      <!-- Sent by start.js. Without it, `post` keeps the password out of the address, and the
+           server's policy forbids sending forms. -->
+      <form method="post">
+        <h1>OpenGearManager</h1>
+        <p id="login-text"></p>
+        <code id="login-command" hidden>ogm-web set-password</code>
+        <div id="login-fields">
+          <!-- There are no users, but password managers want a name to save it under. -->
+          <input type="text" name="username" autocomplete="username" value="ogm" readonly hidden />
+          <label for="password">Password</label>
+          <input id="password" name="password" type="password" autocomplete="current-password" required
+            aria-describedby="login-error" />
+          <p id="login-error" role="alert"></p>
+          <button type="submit">Log in</button>
+        </div>
+      </form>
+    </main>
+    <script type="module" src="./start.js"></script>
+  </body>
+</html>

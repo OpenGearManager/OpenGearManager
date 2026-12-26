@@ -1,0 +1,53 @@
+[package]
+name = "ogm-plugins"
+description = "Finds and loads OpenGearManager plugins: libraries and built-in ones"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+# Plugins are loadable libraries found at start (docs/PLUGINS.md of ogm-sdk). These features link them
+# into the program instead (tests, single-binary builds); a library with the same id still
+# wins. Linking them changes nothing in their library files.
+[features]
+default = []
+# Built-in action types (an action provider: keys, text, media, pages, device settings, ...).
+actions = ["dep:ogm-plugin-actions"]
+# Virtual test device; active only with `[plugins.config.dummy] devices = N` (or
+# `plugins.dummy_devices`).
+dummy = ["dep:ogm-plugin-dummy"]
+
+[dependencies]
+libloading.workspace = true
+ogm-core.workspace = true
+ogm-platform.workspace = true
+ogm-plugin-api.workspace = true
+ogm-plugin-actions = { workspace = true, optional = true }
+ogm-plugin-dummy = { workspace = true, optional = true }
+ogm-plugin-sdk.workspace = true
+ogm-plugin-host.workspace = true
+ogm-protocol.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["rt", "sync"] }
+tracing.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+base64.workspace = true
+# Built (as libraries too) for the tests that load them.
+ogm-plugin-actions.workspace = true
+ogm-plugin-dummy.workspace = true
+ogm-plugin-sdk = { workspace = true, features = ["screen"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net"] }
+
+# The cost of the library boundary (docs/PLUGINS.md of ogm-sdk §1); not run by `cargo test`.
+[[bench]]
+name = "boundary"
+harness = false
+
+[[bench]]
+name = "boundary_actions"
+harness = false
+required-features = ["actions"]

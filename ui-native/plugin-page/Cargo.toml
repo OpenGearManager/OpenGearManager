@@ -1,0 +1,27 @@
+[package]
+name = "ogm-plugin-page"
+description = "Shows one settings page of a plugin in a window of its own"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+# A program of its own, so that the app needs no web view and a page cannot disturb it. In this
+# workspace, as the core builds without web views (docs/GUI.md §7.1).
+
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# No default features: those that are left out are `dbus` (window menus) and X11 child windows.
+tao = { version = "0.35", default-features = false, features = ["rwh_06"] }
+wry = { version = "0.55", default-features = false, features = ["os-webview", "protocol"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# The versions `tao` and `wry` use.
+gtk = "0.18"

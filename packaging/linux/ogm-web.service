@@ -1,0 +1,21 @@
+# systemd user unit for ogm-web, the UI in a browser at http://127.0.0.1:7890/.
+# Not enabled by the package. Nobody can log in before a password is set:
+#   ogm-web set-password && systemctl --user enable --now ogm-web
+# For a reverse proxy (docs/GUI.md §5), change the command with `systemctl --user edit ogm-web`:
+#   [Service]
+#   ExecStart=
+#   ExecStart=/usr/bin/ogm-web --public-url https://ogm.example.com --trusted-proxy 127.0.0.1
+[Unit]
+Description=OpenGearManager in a browser
+Documentation=https://github.com/OpenGearManager/OpenGearManager
+After=ogm.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/ogm-web
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

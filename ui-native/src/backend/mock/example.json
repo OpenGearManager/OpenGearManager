@@ -1,0 +1,133 @@
+{
+  "provider": {
+    "name": "Example plugin",
+    "provider": "example",
+    "types": [
+      {
+        "description": "Counts presses",
+        "id": "counter",
+        "name": "Counter",
+        "ports": [
+          {
+            "accepts": [
+              "button",
+              "pulse"
+            ],
+            "attrs": [
+              "default",
+              "press"
+            ],
+            "id": "key",
+            "kind": "input",
+            "label": "Key"
+          },
+          {
+            "accepts": [],
+            "attrs": [
+              "prefers:square"
+            ],
+            "id": "display",
+            "kind": "screen",
+            "label": "Key image",
+            "optional": true
+          }
+        ],
+        "settings_component": {
+          "component": "example/page",
+          "height": 380
+        }
+      },
+      {
+        "description": "Turn for volume",
+        "id": "volume",
+        "name": "Volume",
+        "ports": [
+          {
+            "attrs": [
+              "dial:left"
+            ],
+            "id": "left",
+            "kind": "input",
+            "label": "Turn left"
+          },
+          {
+            "attrs": [
+              "dial:right"
+            ],
+            "id": "right",
+            "kind": "input",
+            "label": "Turn right"
+          },
+          {
+            "accepts": [
+              "button",
+              "pulse"
+            ],
+            "attrs": [
+              "dial:press"
+            ],
+            "id": "press",
+            "kind": "input",
+            "label": "Push"
+          },
+          {
+            "attrs": [
+              "touch:tap",
+              "touch:hold"
+            ],
+            "id": "tap",
+            "kind": "input",
+            "label": "Touch",
+            "optional": true
+          },
+          {
+            "accepts": [],
+            "attrs": [
+              "prefers:wide"
+            ],
+            "id": "strip",
+            "kind": "screen",
+            "label": "Strip",
+            "optional": true
+          }
+        ],
+        "settings_component": {
+          "component": "example/page",
+          "height": 380
+        }
+      }
+    ]
+  },
+  "instances": [
+    {
+      "action": "example/counter",
+      "id": "counter_1",
+      "name": "Counter",
+      "settings": {
+        "count": 3
+      }
+    },
+    {
+      "action": "example/volume",
+      "id": "volume_1"
+    }
+  ],
+  "links": [
+    {
+      "control": "4",
+      "device": "streamdeck:plus-xl:DEMO",
+      "instance": "counter_1",
+      "page": "Media",
+      "part": "press",
+      "port": "key"
+    },
+    {
+      "control": "4",
+      "device": "streamdeck:plus-xl:DEMO",
+      "instance": "counter_1",
+      "page": "Media",
+      "part": "screen",
+      "port": "display"
+    }
+  ]
+}

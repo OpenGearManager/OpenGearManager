@@ -1,0 +1,69 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "plugins/*"]
+# Workspaces of their own: the app, so that the core builds without webview or GPUI, and the tool
+# that makes the data of its mock, which needs drivers from other repositories.
+exclude = ["ui-native", "tools/ui-fixture"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "MIT"
+
+[workspace.dependencies]
+async-trait = "0.1"
+base64 = "0.22"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "gif", "webp"] }
+clap = { version = "4.6", features = ["derive"] }
+directories = "6"
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+interprocess = { version = "2.4", features = ["tokio"] }
+notify = "9"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", default-features = false }
+tokio-util = { version = "0.7", features = ["codec"] }
+toml = "1.2"
+toml_edit = "0.25"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+windows-service = "0.8"
+windows-sys = "0.61"
+
+libloading = "0.8"
+ogm-platform = { path = "crates/ogm-platform", version = "0.1.0" }
+ogm-core = { path = "crates/ogm-core", version = "0.1.0" }
+ogm-actions = { path = "crates/ogm-actions", version = "0.1.0" }
+ogm-plugins = { path = "crates/ogm-plugins", version = "0.1.0", default-features = false }
+ogm-daemon = { path = "crates/ogm-daemon", version = "0.1.0", default-features = false }
+ogm-plugin-actions = { path = "plugins/actions", version = "0.1.0" }
+ogm-desktop = { path = "crates/ogm-desktop", version = "0.1.0" }
+
+# What plugins compile with (repository ogm-sdk). One tag for all of it, and the same as in
+# ogm-mixer-model and in ui-native/Cargo.toml.
+ogm-capabilities = { git = "https://github.com/OpenGearManager/ogm-sdk", tag = "v0.1.0", version = "0.1.0" }
+ogm-plugin-api = { git = "https://github.com/OpenGearManager/ogm-sdk", tag = "v0.1.0", version = "0.1.0" }
+ogm-plugin-dummy = { git = "https://github.com/OpenGearManager/ogm-sdk", tag = "v0.1.0", version = "0.1.0" }
+ogm-plugin-host = { git = "https://github.com/OpenGearManager/ogm-sdk", tag = "v0.1.0", version = "0.1.0" }
+ogm-plugin-sdk = { git = "https://github.com/OpenGearManager/ogm-sdk", tag = "v0.1.0", version = "0.1.0" }
+ogm-protocol = { git = "https://github.com/OpenGearManager/ogm-sdk", tag = "v0.1.0", version = "0.1.0" }
+ogm-render = { git = "https://github.com/OpenGearManager/ogm-sdk", tag = "v0.1.0", version = "0.1.0" }
+# The audio mixer's document and client API (repository ogm-plugin-mixer).
+ogm-mixer-model = { git = "https://github.com/OpenGearManager/ogm-plugin-mixer", tag = "v0.1.0", version = "0.1.0" }
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+# Keep debug builds small: plugins are cdylibs and every integration test is
+# its own binary, so each statically links the full dependency tree. Full
+# debuginfo for all of it made `target/` grow past 60 GB. Line tables keep
+# backtraces and panic locations for our crates; dependencies get none.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false

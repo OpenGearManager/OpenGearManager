@@ -1,0 +1,15 @@
+# systemd user unit for the OpenGearManager daemon.
+# Install: cp ogm.service ~/.config/systemd/user/ && systemctl --user enable --now ogm
+# Adjust ExecStart if ogmd is not installed in /usr/bin (e.g. %h/.cargo/bin/ogmd).
+[Unit]
+Description=OpenGearManager daemon
+Documentation=https://github.com/OpenGearManager/OpenGearManager
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/ogmd
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,42 @@
+# Until 2026-12-26 this was the package openperipheralsmanager-git. Installing this one removes
+# that one, so pacman calls post_install. A package cannot stop or enable services of users, and
+# this runs as root, so it leaves their settings alone: the daemon moves them when it starts.
+_renamed() {
+  local old
+  for old in /run/user/*/opm /run/opm /var/lib/opm-nvidia; do
+    [ -e "$old" ] || continue
+    cat <<'END'
+>> OpenPeripheralsManager (opm) is called OpenGearManager (ogm) now. Close the old app and run,
+>> as your user (that a unit "does not exist" or is "not loaded" is fine):
+>>   systemctl --user stop opm.service opm-web.service
+>>   systemctl --user disable opm.service opm-web.service
+>>   systemctl --user enable --now ogm.service
+>> If you used the NVIDIA helper, before the last one:
+>>   sudo systemctl stop opm-nvidia-helper.socket opm-nvidia-helper.service
+>>   sudo systemctl disable opm-nvidia-helper.socket opm-nvidia-helper.service
+>>   sudo systemctl enable --now ogm-nvidia-helper.socket
+>> If you used the UI in a browser, after it:  systemctl --user enable --now ogm-web.service
+>> The daemon moves your settings to ~/.config/ogm and ~/.local/share/ogm when it starts.
+END
+    return
+  done
+}
+
+post_install() {
+  modprobe uinput 2>/dev/null
+  udevadm control --reload 2>/dev/null
+  udevadm trigger --subsystem-match=hidraw 2>/dev/null
+  udevadm trigger --subsystem-match=misc --sysname-match=uinput 2>/dev/null
+  echo ">> Start the daemon for your user:  systemctl --user enable --now ogm"
+  echo ">> The app (ogm-ui) needs it, and offers to start it when it does not run."
+  echo ">> The same UI in a browser: ogm-web set-password; systemctl --user enable --now ogm-web"
+  echo ">> OGM leaves devices alone until you manage them (app, or: ogm devices; ogm manage <n>)."
+  echo ">> NVIDIA tuning (power limit, offsets, fans) needs the root helper; it lets members"
+  echo ">> of wheel tune the GPU:  systemctl enable --now ogm-nvidia-helper.socket"
+  echo ">> then restart the daemon:  systemctl --user restart ogm"
+  _renamed
+}
+
+post_upgrade() {
+  post_install
+}

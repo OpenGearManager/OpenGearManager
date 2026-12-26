@@ -1,0 +1,86 @@
+[package]
+name = "ogm-ui"
+description = "OpenGearManager UI (GPUI): native app and browser build"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+# Separate workspace: GPUI brings several hundred crates and does not build for the core's
+# portability targets from Linux (docs/GUI.md).
+[workspace]
+members = ["plugin-page"]
+
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[dependencies]
+base64 = "0.22"
+futures = { version = "0.3", default-features = false, features = ["std", "async-await"] }
+# No default features: `web-threads` needs a nightly toolchain (single-threaded wasm instead).
+gpui-kit = { version = "=1.1.0", default-features = false, features = ["gpui-pre", "component", "assets", "x11"] }
+# For the ids of new channels; GPUI brings it anyway.
+icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }
+# These three from the same tags as in the core's Cargo.toml.
+ogm-mixer-model = { git = "https://github.com/OpenGearManager/ogm-plugin-mixer", tag = "v0.1.0", version = "0.1.0" }
+ogm-plugin-api = { git = "https://github.com/OpenGearManager/ogm-sdk", tag = "v0.1.0", version = "0.1.0" }
+ogm-protocol = { git = "https://github.com/OpenGearManager/ogm-sdk", tag = "v0.1.0", version = "0.1.0" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tracing = "0.1"
+
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+ogm-platform = { path = "../crates/ogm-platform" }
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros"] }
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# The desktop agent. Only here: elsewhere no daemon wants one, and on Linux this crate would
+# turn on zbus' `tokio` feature, with which GPUI's file dialogs panic (`src/desktop/agent.rs`).
+[target.'cfg(windows)'.dependencies]
+async-trait = "0.1"
+ogm-desktop = { path = "../crates/ogm-desktop" }
+
+# The tray and the window's focus; the versions GPUI uses.
+[target.'cfg(target_os = "linux")'.dependencies]
+image = { version = "0.25", default-features = false, features = ["png"] }
+raw-window-handle = "0.6"
+wayland-client = { version = "0.31", features = ["system"] }
+wayland-protocols = { version = "0.32", features = ["client", "staging"] }
+zbus = { version = "5.19", default-features = false, features = ["async-io"] }
+
+[target.'cfg(target_family = "wasm")'.dependencies]
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+log = "0.4"
+web-sys = { version = "0.3", features = [
+  "BinaryType", "Blob", "CloseEvent", "Document", "Element", "Event", "EventTarget", "File", "FileList",
+  "History", "HtmlElement", "HtmlInputElement", "InputEvent", "Location", "MediaQueryList", "MessageEvent", "Node",
+  "RequestInit", "Response", "WebSocket", "Window",
+] }
+
+[dev-dependencies]
+async-trait = "0.1"
+gpui-kit = { version = "=1.1.0", default-features = false, features = ["test-support"] }
+
+# See the core's Cargo.toml: keep debug builds small.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.release]
+strip = "symbols"
+
+# The browser build: smaller, fewer codegen units.
+[profile.web]
+inherits = "release"
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+# wasm-bindgen reads a section that stripping removes; it drops the names itself.
+strip = "none"

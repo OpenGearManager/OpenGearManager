@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=OpenGearManager
+Comment=Configure peripherals
+Exec=ogm-ui
+Icon=ogm-ui
+StartupWMClass=ogm-ui
+Categories=Utility;Settings;HardwareSettings;
+Terminal=false
