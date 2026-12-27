@@ -80,7 +80,15 @@ pub fn start(
             }
             match ogm_platform::listen(endpoint, Scope::User).await {
                 Ok(listener) => return Ok(Some(listener)),
-                Err(e) if e.kind() == io::ErrorKind::AddrInUse && tries < 10 => tries += 1,
+                // Windows says "access denied" when another one made the pipe first.
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        io::ErrorKind::AddrInUse | io::ErrorKind::PermissionDenied
+                    ) && tries < 10 =>
+                {
+                    tries += 1
+                }
                 Err(e) => return Err(e),
             }
             tokio::time::sleep(Duration::from_millis(50)).await;

@@ -35,3 +35,11 @@ unused-allowed-source = "allow"
 
 [sources.allow-org]
 github = ["OpenGearManager"]
+
+[advisories]
+ignore = [
+    # zbus before 6.9 stops reading when a peer sends a header field it does not know. OGM only
+    # uses the session bus, where the peers are the user's own programs. Take this out with the
+    # move to zbus 6.9 (ogm-desktop and the app; GPUI's own dependencies still bring zbus 5).
+    { id = "RUSTSEC-2026-0724", reason = "session bus only; upgrade to zbus 6.9 pending" },
+]
