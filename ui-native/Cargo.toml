@@ -28,6 +28,7 @@ icu_normalizer = { version = "2", default-features = false, features = ["compile
 ogm-mixer-model = { git = "https://github.com/OpenGearManager/ogm-plugin-mixer", tag = "v0.1.0", version = "0.1.0" }
 ogm-plugin-api = { git = "https://github.com/OpenGearManager/ogm-sdk", tag = "v0.1.0", version = "0.1.0" }
 ogm-protocol = { git = "https://github.com/OpenGearManager/ogm-sdk", tag = "v0.1.0", version = "0.1.0" }
+ogm-store-api = { path = "../crates/ogm-store-api" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tracing = "0.1"

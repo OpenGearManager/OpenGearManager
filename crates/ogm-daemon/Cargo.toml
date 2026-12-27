@@ -25,6 +25,7 @@ ogm-desktop.workspace = true
 ogm-platform.workspace = true
 ogm-plugins.workspace = true
 ogm-protocol.workspace = true
+ogm-store.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "signal", "sync"] }
 serde_json.workspace = true
 tracing.workspace = true
@@ -36,6 +37,7 @@ ogm-plugin-api.workspace = true
 ogm-plugin-actions.workspace = true
 ogm-plugin-dummy.workspace = true
 ogm-plugins.workspace = true
+ogm-store-api.workspace = true
 serde_json.workspace = true
 
 [lints]

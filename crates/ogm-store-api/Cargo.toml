@@ -1,0 +1,14 @@
+[package]
+name = "ogm-store-api"
+description = "What clients ask OpenGearManager's plugin installer and what it answers"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+# Also for the app in the browser: nothing that needs a file system or a network.
+[dependencies]
+serde.workspace = true
+
+[lints]
+workspace = true

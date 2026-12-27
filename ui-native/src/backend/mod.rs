@@ -11,6 +11,7 @@ pub mod mixer;
 pub mod mock;
 #[cfg(not(target_family = "wasm"))]
 pub mod native;
+pub mod plugins;
 #[cfg(target_family = "wasm")]
 pub mod web;
 

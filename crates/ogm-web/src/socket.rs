@@ -29,6 +29,9 @@ type End = (u16, &'static str);
 /// Calls the mixer's page makes many times a second, which only read.
 const QUIET: (&str, [&str; 3]) = ("mixer", ["get", "levels", "status"]);
 
+/// What the service that installs plugins is asked without changing anything.
+const LOOKS: (&str, [&str; 3]) = (ogm_store_api::SERVICE, ["state", "check", "inspect"]);
+
 /// The same line is not logged again for this long: a slider makes 30 changes a second.
 const LOG_AGAIN: Duration = Duration::from_secs(10);
 
@@ -59,6 +62,25 @@ fn describe(method: &str, params: &Value) -> Option<String> {
         text.escape_debug().to_string()
     };
     match method {
+        "extension.call" if params["extension"] == LOOKS.0 => {
+            let looks = params["method"].as_str();
+            if looks.is_some_and(|m| LOOKS.1.contains(&m)) {
+                return None;
+            }
+            // Installing is letting code run: also which, and from where.
+            let mut line = format!("{method} {} {}", word("extension"), word("method"));
+            let p = &params["params"];
+            let of_install = ["listed", "repository", "file"].map(|kind| &p[kind]);
+            for part in of_install.into_iter().chain([p]) {
+                for key in ["id", "repository", "path"] {
+                    if let Some(text) = part[key].as_str() {
+                        let text: String = text.chars().take(200).collect();
+                        line += &format!(" {}", text.escape_debug());
+                    }
+                }
+            }
+            Some(line)
+        }
         "extension.call" => {
             let quiet = params["extension"] == QUIET.0
                 && params["method"]
@@ -218,6 +240,32 @@ mod tests {
             assert!(call("other", quiet).is_some());
         }
         assert!(call("mixer", "set").is_some());
+        let store = |method: &str, params: Value| {
+            let call = json!({"extension": "ogm.plugins", "method": method, "params": params});
+            line("extension.call", call)
+        };
+        for quiet in ["state", "check", "inspect"] {
+            assert_eq!(store(quiet, json!({"repository": "x"})), None);
+        }
+        for (method, params, expected) in [
+            ("install", json!({"listed": {"id": "lamp"}}), "install lamp"),
+            (
+                "install",
+                json!({"repository": {"repository": "https://x.example/a\nb", "trust": "t"}}),
+                "install https://x.example/a\\nb",
+            ),
+            (
+                "install",
+                json!({"file": {"path": "/tmp/x.so"}}),
+                "install /tmp/x.so",
+            ),
+            ("remove", json!({"id": "lamp"}), "remove lamp"),
+            ("restart", Value::Null, "restart"),
+            ("new", json!(7), "new"),
+        ] {
+            let expected = format!("extension.call ogm.plugins {expected}");
+            assert_eq!(store(method, params), Some(expected));
+        }
         let set = json!({"device": "a:b:c", "values": {"token": "secret"}});
         let set = line("device.set", set);
         assert_eq!(set.as_deref(), Some("device.set a:b:c"));

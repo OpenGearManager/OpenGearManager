@@ -21,6 +21,7 @@ use ogm_protocol::rpc::RpcError;
 
 use crate::pages::device::plain_text;
 use crate::pages::manage::told;
+use crate::pages::plugins::offers;
 use crate::route::Route;
 use crate::state::AppState;
 use crate::store::Store;
@@ -93,6 +94,7 @@ pub struct DevicesPage {
 impl DevicesPage {
     pub fn new(state: &AppState, _: &mut Window, cx: &mut Context<Self>) -> Self {
         cx.observe(&state.store, |_, _, cx| cx.notify()).detach();
+        cx.observe(&state.plugins, |_, _, cx| cx.notify()).detach();
         Self {
             state: state.clone(),
             store: state.store.clone(),
@@ -276,8 +278,16 @@ impl DevicesPage {
                         .title(EmptyTitle::new().child("No devices found"))
                         .description(
                             EmptyDescription::new()
-                                .child("Plug a device in, or check on the Plugins page that its driver is loaded."),
+                                .child("Plug a device in, or get the plugin for it."),
                         ),
+                )
+                .child(
+                    Button::new("get-plugins")
+                        .outline()
+                        .label("Get plugins")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.state.navigate(Route::Plugins, cx);
+                        })),
                 )
                 .into_any_element();
         }
@@ -301,6 +311,7 @@ impl Render for DevicesPage {
             .on_click(cx.listener(|this, _, window, cx| this.rescan(window, cx)));
         Page::new("devices-page", "Devices")
             .action(rescan)
+            .children(offers(&self.state, cx))
             .child(self.list(cx))
     }
 }

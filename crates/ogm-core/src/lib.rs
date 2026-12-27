@@ -10,8 +10,10 @@
 pub mod config;
 mod core;
 pub mod extension;
+pub mod service;
 
 pub use crate::core::{Core, CoreOptions, CoreParts, host_error_to_rpc, router_error_to_rpc};
-pub use config::{ConfigStore, DaemonConfig, MainConfig, PluginsConfig};
+pub use config::{ConfigStore, DaemonConfig, MainConfig, PluginsConfig, UpdatesConfig};
 pub use extension::{Extension, GroupsChanged};
 pub use ogm_actions::Router;
+pub use service::Service;

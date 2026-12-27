@@ -12,6 +12,7 @@ pub mod paths;
 pub mod privilege;
 pub mod service;
 pub mod udev;
+pub mod usb;
 
 pub use ipc::{Conn, Endpoint, Listener, PeerInfo, connect, console_session, listen};
 pub use migrate::{Uses, migrate};

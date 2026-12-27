@@ -3,11 +3,14 @@
 //! that changes many times a second (the mixer's meters) does not draw it anew.
 
 use gpui_kit::assets::IconName;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::sidebar::{
     Sidebar, SidebarCollapsible, SidebarFooter, SidebarGroup, SidebarHeader, SidebarItem,
     SidebarMenu, SidebarMenuItem,
 };
-use gpui_kit::component::{ActiveTheme as _, Collapsible, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{
+    ActiveTheme as _, Collapsible, Sizable as _, StyledExt as _, h_flex, v_flex,
+};
 use gpui_kit::prelude::*;
 use gpui_kit::{App, Context, ElementId, SharedString, Window, div, px};
 use ogm_mixer_model::DEVICE_ID as MIXER_DEVICE;
@@ -19,7 +22,7 @@ use crate::backend::Connection;
 use crate::pages::devices::{class_icon, state_color, state_of};
 use crate::route::Route;
 use crate::state::AppState;
-use crate::ui::{dot, muted};
+use crate::ui::{count, dot, muted};
 
 /// Beside the page, and folded to its icons.
 pub const WIDTH: f32 = 240.;
@@ -35,6 +38,7 @@ impl Nav {
         cx.observe(&state.store, |_, _, cx| cx.notify()).detach();
         cx.observe(&state.actions, |_, _, cx| cx.notify()).detach();
         cx.observe(&state.drafts, |_, _, cx| cx.notify()).detach();
+        cx.observe(&state.plugins, |_, _, cx| cx.notify()).detach();
         Self {
             state: state.clone(),
             collapsed: false,
@@ -122,14 +126,18 @@ impl Nav {
                 item.suffix(|_, cx| muted("off", cx).text_xs())
             }));
         }
+        let plugins = self.item(
+            "nav-plugins",
+            "Plugins",
+            IconName::Puzzle,
+            Route::Plugins,
+            cx,
+        );
+        let updates = self.state.plugins.read(cx).updates();
         let system = [
-            self.item(
-                "nav-plugins",
-                "Plugins",
-                IconName::Puzzle,
-                Route::Plugins,
-                cx,
-            ),
+            plugins.when(updates > 0, |item| {
+                item.suffix(move |_, cx| muted(count(updates, "update"), cx).text_xs())
+            }),
             self.item(
                 "nav-status",
                 "Status",
@@ -150,9 +158,23 @@ impl Nav {
             .child(Section::new("Controls", controls))
             .child(Section::new("System", system))
             .when(!self.collapsed, |this| {
-                let version = concat!("Version ", env!("CARGO_PKG_VERSION"));
-                this.footer(SidebarFooter::new().child(muted(version, cx).text_xs()))
+                this.footer(SidebarFooter::new().child(self.version(cx)))
             })
+    }
+
+    /// This version, and whether there is a newer one, which the Status page tells about.
+    fn version(&self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let version = concat!("Version ", env!("CARGO_PKG_VERSION"));
+        let state = self.state.plugins.read(cx).state();
+        let Some(update) = state.and_then(|s| s.ogm.update.as_ref()) else {
+            return muted(version, cx).text_xs().into_any_element();
+        };
+        Button::new("new-version")
+            .ghost()
+            .xsmall()
+            .label(format!("Version {} is available", update.version))
+            .on_click(cx.listener(|this, _, _, cx| this.state.navigate(Route::Status, cx)))
+            .into_any_element()
     }
 
     /// The program's name and what it is connected to.

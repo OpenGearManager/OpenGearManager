@@ -115,6 +115,7 @@ async fn setup(tag: &str, change: impl FnOnce(&mut Options)) -> Setup {
         paths,
         endpoint: endpoint(tag, &s.base),
         plugin_folders: Some(vec![PluginFolder::new(plugins)]),
+        store: Default::default(),
     };
     tokio::spawn(run(daemon, async {
         let _ = stopped.await;
@@ -338,6 +339,36 @@ async fn nothing_without_a_session() {
     // Not a WebSocket at all: the same answer.
     let get = s.send("GET /ws", Some(&s.origin()), "", "").await;
     assert_eq!(get.status, 401);
+}
+
+/// Installing plugins lets code run, so it needs what everything else needs, and nothing less.
+#[tokio::test(flavor = "multi_thread")]
+async fn plugins_are_installed_through_a_session_only() {
+    let s = setup("store", |_| {}).await;
+    let cookie = s.log_in().await;
+    let mut ws = s.ready(&cookie).await;
+    let service = |method: &str, params: Value| json!({"extension": "ogm.plugins", "method": method, "params": params});
+    let state = call(&mut ws, "extension.call", service("state", Value::Null));
+    let state = state.await.unwrap();
+    assert!(state["result"]["plugins"].is_array(), "{state}");
+    // It is the daemon that insists on consent, whatever the page does.
+    let custom = json!({"repository": {"repository": "https://github.com/a/b"}});
+    let refused_by = call(&mut ws, "extension.call", service("install", custom));
+    let refused_by = refused_by.await.unwrap();
+    let message = refused_by["error"]["message"].as_str().unwrap();
+    assert!(message.contains("trust"), "{refused_by}");
+
+    let evil = Some("https://evil.example");
+    assert_eq!(refused(s.open_from(evil, &cookie).await), 403);
+    assert_eq!(refused(s.open("").await), 401);
+    let body = service("install", json!({"listed": {"id": "logitech"}})).to_string();
+    for path in ["POST /ws", "POST /api/extension.call", "POST /api/plugins"] {
+        let answer = s.send(path, Some(&s.origin()), &cookie, &body).await;
+        assert!(answer.status >= 400, "{path}: {}", answer.status);
+    }
+    let origin = s.origin();
+    s.send("POST /api/logout", Some(&origin), &cookie, "").await;
+    assert_eq!(closed(&mut ws).await, SESSION_ENDED);
 }
 
 #[tokio::test(flavor = "multi_thread")]

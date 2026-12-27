@@ -20,11 +20,11 @@ fn lists_plugins_with_where_they_come_from(cx: &mut TestAppContext) {
     let label = app.label("plugin-streamdeck", cx).unwrap();
     assert_eq!(
         label,
-        "Elgato Stream Deck, Version 0.1.0, MIT license, Linux, Windows, Library"
+        "Elgato Stream Deck, Version 0.1.0, MIT license, Linux, Windows, From OpenGearManager"
     );
     let label = app.label("plugin-dummy", cx).unwrap();
     assert!(
-        label.ends_with("Any system, Built into the daemon"),
+        label.ends_with("Any system, Came with OpenGearManager"),
         "{label}"
     );
     let label = app.label("provider-actions", cx).unwrap();

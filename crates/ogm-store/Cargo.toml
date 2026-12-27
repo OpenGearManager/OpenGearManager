@@ -1,0 +1,35 @@
+[package]
+name = "ogm-store"
+description = "Finds, downloads, checks and installs OpenGearManager plugins"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+ogm-core.workspace = true
+ogm-platform.workspace = true
+ogm-plugin-api.workspace = true
+ogm-plugin-release.workspace = true
+ogm-plugins.workspace = true
+ogm-protocol.workspace = true
+ogm-store-api.workspace = true
+# ring rather than rustls' default aws-lc: it is smaller and needs no more than a C compiler.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+semver = "1"
+serde.workspace = true
+serde_json.workspace = true
+sha2 = { version = "0.11", default-features = false }
+tokio = { workspace = true, features = ["rt", "sync", "time"] }
+tracing.workspace = true
+# Blocking, on a thread of its own: a few requests a day need no more.
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
+
+[dev-dependencies]
+# Loaded as a library by the tests.
+ogm-plugin-dummy.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
+
+[lints]
+workspace = true

@@ -1,18 +1,20 @@
 // SPDX-License-Identifier: MIT
-//! Loaded plugins and the actions they offer.
+//! The plugins there are, those that can be installed, and the actions they offer.
 
+mod dialogs;
 pub(super) mod errors;
+mod get;
+mod offers;
 pub(crate) mod parts;
 mod settings_page;
 
 use gpui_kit::component::alert::Alert;
 use gpui_kit::component::button::Button;
-use gpui_kit::component::tag::Tag;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{Context, Role, SharedString, Task, TestSupportExt as _, Window, div};
-use ogm_plugin_api::{Event, Platform, PluginKind, PluginTransport};
+use ogm_plugin_api::{Event, Platform, PluginKind};
 use ogm_protocol::actions::ProviderTypes;
 use ogm_protocol::api::PluginInfo;
 use ogm_protocol::rpc::RpcError;
@@ -20,9 +22,11 @@ use ogm_protocol::rpc::RpcError;
 use crate::route::Route;
 use crate::state::AppState;
 use crate::store::DaemonEvent;
-use crate::ui::{Page, count, cut, loading, muted};
-use parts::{code, code_line, rows, section, type_icon};
+use crate::ui::{Page, count, loading, muted};
+use parts::{rows, section, type_icon};
 
+pub(crate) use errors::sentence;
+pub use offers::offers;
 pub use settings_page::open_settings_page;
 
 pub struct PluginsPage {
@@ -53,6 +57,10 @@ impl PluginsPage {
             }
         })
         .detach();
+        cx.observe(&state.plugins, |_, _, cx| cx.notify()).detach();
+        // If it was open for long, a day may have gone by; and another client may have
+        // changed something.
+        (state.plugins).update(cx, |plugins, cx| plugins.refresh(cx));
         let mut this = Self {
             state: state.clone(),
             ready: state.store.read(cx).connection().is_ready(),
@@ -95,21 +103,58 @@ impl PluginsPage {
             None => muted("The plugins appear here as soon as the daemon answers.", cx)
                 .into_any_element(),
             Some(Err(e)) => load_error("plugins-error", "The plugins could not be read", e),
-            Some(Ok(plugins)) if plugins.is_empty() => {
-                muted("No plugins are loaded, so no devices are found either.", cx)
-                    .into_any_element()
-            }
             Some(Ok(plugins)) => {
-                rows(plugins.iter().map(|p| plugin_row(p, cx)), cx).into_any_element()
+                let store = self.state.plugins.read(cx);
+                let mut list: Vec<_> = (plugins.iter())
+                    .filter_map(|p| {
+                        let entry = store.entry(&p.manifest.id);
+                        get::installed_row(&self.state, Some(p), entry, cx)
+                    })
+                    .collect();
+                // Those that do not run (yet).
+                let entries = store.state().into_iter().flat_map(|s| &s.plugins);
+                let waiting = entries.filter(|e| {
+                    let loaded = plugins.iter().any(|p| p.manifest.id == e.id);
+                    e.installed.is_some() && !loaded
+                });
+                list.extend(
+                    waiting.filter_map(|e| get::installed_row(&self.state, None, Some(e), cx)),
+                );
+                if list.is_empty() {
+                    let text = "No plugins are installed, so no devices are found either.";
+                    muted(text, cx).into_any_element()
+                } else {
+                    rows(list, cx).into_any_element()
+                }
             }
         };
         section(
-            "Loaded plugins",
-            "Each adds devices, actions or both. They are loaded when the daemon starts.",
+            "Installed",
+            "They are loaded when the service starts.",
             None,
             cx,
         )
         .child(content)
+    }
+
+    /// What there is to install, if this daemon can.
+    fn available(&self, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+        let store = self.state.plugins.read(cx);
+        if let Some(now) = store.state() {
+            return Some(get::get_plugins(&self.state, now, cx).into_any_element());
+        }
+        let e = store.unknown()?;
+        if e.code == RpcError::NOT_FOUND {
+            let text = "The service is older than this app and cannot install plugins. Restart it.";
+            return Some(
+                section("Get plugins", text, None, cx)
+                    .id("service-too-old")
+                    .test_support()
+                    .into_any_element(),
+            );
+        }
+        let title = "The plugins to install could not be read";
+        Some(load_error("store-error", title, e))
     }
 
     fn providers(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -148,53 +193,6 @@ fn load_error(id: &'static str, title: &'static str, e: &RpcError) -> gpui_kit::
         .aria_label(text.clone())
         .child(Alert::error("load-error", text).title(title))
         .into_any_element()
-}
-
-fn plugin_row(p: &PluginInfo, cx: &gpui_kit::App) -> impl IntoElement + use<> {
-    let m = &p.manifest;
-    let source = p.source.as_ref();
-    let mut facts = vec![
-        format!("Version {}", m.version),
-        format!("{} license", m.license),
-    ];
-    facts.push(systems(&m.platforms));
-    facts.extend(source.map(|s| {
-        match s.transport {
-            PluginTransport::Builtin => "Built into the daemon",
-            PluginTransport::Library => "Library",
-        }
-        .to_owned()
-    }));
-    let path = source.and_then(|s| s.path.as_ref());
-    v_flex()
-        .id(SharedString::from(format!("plugin-{}", m.id)))
-        .test_support()
-        .role(Role::ListItem)
-        .aria_label(format!("{}, {}", m.name, facts.join(", ")))
-        .gap_1()
-        .px_4()
-        .py_3()
-        .child(
-            h_flex()
-                .justify_between()
-                .gap_3()
-                .child(
-                    h_flex()
-                        .min_w_0()
-                        .gap_2()
-                        .child(cut(m.name.clone()).font_medium())
-                        .child(code(m.id.clone(), cx)),
-                )
-                .child(
-                    h_flex().flex_shrink_0().gap_1().children(
-                        (m.kinds.iter())
-                            .map(|k| Tag::secondary().outline().small().child(kind_label(k))),
-                    ),
-                ),
-        )
-        .child(muted(m.description.clone(), cx))
-        .child(muted(facts.join(" · "), cx).text_xs())
-        .children(path.map(|path| code_line(path.display().to_string(), cx)))
 }
 
 fn provider(p: &ProviderTypes, cx: &gpui_kit::App) -> impl IntoElement + use<> {
@@ -269,7 +267,9 @@ fn systems(platforms: &[Platform]) -> String {
 impl Render for PluginsPage {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         Page::new("plugins-page", "Plugins")
+            .children(offers(&self.state, cx))
             .child(self.loaded(cx))
+            .children(self.available(cx))
             .child(self.providers(cx))
     }
 }

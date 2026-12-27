@@ -20,7 +20,11 @@ actions are linked to the controls of any device ([docs/ACTIONS.md](docs/ACTIONS
 | SteelSeries Arctis Nova Pro Wireless | [`steelseries`](https://github.com/OpenGearManager/ogm-plugin-steelseries) | Noise control, sidetone, mic, EQ, battery, ChatMix dial (for the audio mixer, or as two outputs; Linux), base-station screen as a control (not yet tried on hardware) |
 | NVIDIA GeForce (NVML) | [`nvidia`](https://github.com/OpenGearManager/ogm-plugin-nvidia) | Monitoring; power limit, clock offsets, clock limit, fan curve with revert-unless-confirmed |
 
-Each plugin has a repository of its own, with its protocol notes and releases.
+OGM comes without them: install those you need in the app under Plugins, or with
+`ogm plugin install logitech`. You can also add plugins of others by the address of their
+repository. A plugin is a program that can do what you can, so read
+[docs/STORE.md](docs/STORE.md#2-trust) first. Each has a repository of its own, with its protocol
+notes and releases.
 
 **Audio mixer** ([ogm-plugin-mixer](https://github.com/OpenGearManager/ogm-plugin-mixer), Linux with PipeWire; tested with
 test devices only so far):
@@ -44,6 +48,8 @@ release, hold and double press; pages per device; animated key images. Edited in
 | `crates/ogm-core` | Opens devices, applies/persists config files (and `actions.toml`), hot reload, runs the router, implements `Api` |
 | `crates/ogm-desktop` | Desktop actions: key presses, text, media keys (uinput / SendInput), commands, URLs |
 | `crates/ogm-plugins` | Finds and starts plugins: loads plugin libraries (an executable plugin comes with a proxy library) |
+| `crates/ogm-store` | Lists, downloads, checks, installs and removes plugins; looks for new versions ([docs/STORE.md](docs/STORE.md)) |
+| `crates/ogm-store-api` | The same as clients see it: methods and types |
 | `crates/ogm-daemon` | `ogmd` daemon |
 | `crates/ogm-cli` | `ogm` command-line tool |
 | `crates/ogm-web` | `ogm-web`: serves the browser build, with a login, and connects it to the daemon |
@@ -60,6 +66,7 @@ Other repositories ([docs/PLAN.md §9.1](docs/PLAN.md#91-repositories)):
 |---|---|
 | [ogm-sdk](https://github.com/OpenGearManager/ogm-sdk) | What plugins compile with: descriptions of devices, the plugin API and protocol, HID, drawing, a test host, and the `dummy` plugin |
 | [ogm-plugin-template](https://github.com/OpenGearManager/ogm-plugin-template) | To start a plugin from |
+| [ogm-plugin-index](https://github.com/OpenGearManager/ogm-plugin-index) | The list of plugins that OGM offers |
 | `ogm-plugin-…` | The plugins above |
 
 ## Build & try
@@ -89,14 +96,17 @@ target/debug/ogm --direct actions add actions/keys --on 1 k4
 target/debug/ogm --direct actions set keys_1 keys=ctrl+c
 target/debug/ogm --direct actions list
 
-# A driver: build its library in its repository, or take it from a release.
-cp ../ogm-plugin-logitech/target/release/libogm_plugin_logitech.so ~/.local/share/ogm/plugins/
 
 # Or with the daemon (Linux: user service; Windows: `ogm service install` as admin):
 target/debug/ogmd &
 target/debug/ogm devices
 target/debug/ogm watch          # live events
 target/debug/ogm plugins        # loaded plugins and the file each came from
+
+# Drivers: from their releases, or one you built.
+target/debug/ogm plugin available
+target/debug/ogm plugin install logitech --restart
+target/debug/ogm plugin install --file ../ogm-plugin-logitech/target/release/libogm_plugin_logitech.so
 target/debug/ogm mixer status   # audio mixer (its plugin); `ogm mixer on` turns it on
 ```
 

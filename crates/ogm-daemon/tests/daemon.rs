@@ -53,6 +53,7 @@ async fn daemon_serves_clients() {
             paths: paths.clone(),
             endpoint: endpoint.clone(),
             plugin_folders: Some(plugins.clone()),
+            store: Default::default(),
         },
         async {
             let _ = stop_rx.await;
@@ -133,6 +134,7 @@ async fn daemon_serves_clients() {
             paths: paths.clone(),
             endpoint: endpoint.clone(),
             plugin_folders: Some(plugins.clone()),
+            store: Default::default(),
         },
         std::future::pending(),
     )
@@ -330,6 +332,7 @@ async fn provider_desktop_actions_go_to_the_agent() {
             paths: paths.clone(),
             endpoint: endpoint.clone(),
             plugin_folders: Some(vec![folder]),
+            store: Default::default(),
         },
         async {
             let _ = stop_rx.await;

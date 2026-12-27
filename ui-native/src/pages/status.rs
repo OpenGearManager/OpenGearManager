@@ -52,6 +52,7 @@ impl StatusPage {
             cx.notify();
         })
         .detach();
+        cx.observe(&state.plugins, |_, _, cx| cx.notify()).detach();
         let mut this = Self {
             state: state.clone(),
             ready: state.store.read(cx).connection().is_ready(),
@@ -138,6 +139,7 @@ impl StatusPage {
             format!("{} (this app is {app})", s.version)
         };
         list.child(row("version", "Version", version, false, cx))
+            .children(self.updates(cx))
             .child(row("system", "System", system_name(&s.platform), false, cx))
             .child(row(
                 "uptime",
@@ -156,6 +158,31 @@ impl StatusPage {
             .when(s.pid != 0, |list| {
                 list.child(row("pid", "Process ID", s.pid.to_string(), false, cx))
             })
+    }
+
+    /// Whether there is a newer OpenGearManager, as far as that is known.
+    fn updates(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+        let state = self.state.plugins.read(cx).state()?;
+        let (text, page) = match (&state.ogm.package_manager, &state.ogm.update) {
+            (Some(manager), _) => (
+                format!("New versions come through your package manager ({manager})"),
+                None,
+            ),
+            (None, Some(new)) => (
+                format!("Version {} is available", new.version),
+                Some(new.url.clone()),
+            ),
+            (None, None) if state.checked.is_none() => ("Not looked for yet".to_owned(), None),
+            (None, None) => ("No newer version is known".to_owned(), None),
+        };
+        let line = row("updates", "Updates", text, false, cx);
+        Some(line.children(page.map(|url| {
+            Button::new("open-release")
+                .outline()
+                .small()
+                .label("What is new")
+                .on_click(move |_, _, cx| cx.open_url(&url))
+        })))
     }
 
     fn devices(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
@@ -306,7 +333,7 @@ fn row(
     value: String,
     copy: bool,
     cx: &gpui_kit::App,
-) -> impl IntoElement + use<> {
+) -> impl ParentElement + IntoElement + use<> {
     let border = cx.theme().border;
     labelled(id, label, &value, cx)
         .border_t_1()
