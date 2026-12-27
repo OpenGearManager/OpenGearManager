@@ -153,6 +153,10 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(
+        not(target_os = "linux"),
+        ignore = "the helper and its units are for Linux"
+    )]
     fn commands_for_a_helper() {
         let files = [
             file("/usr/lib/opengearmanager/ogm-none-helper", true),
