@@ -5786,6 +5786,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "ogm-store-api"
+version = "0.1.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "ogm-ui"
 version = "0.1.0"
 dependencies = [
@@ -5802,6 +5809,7 @@ dependencies = [
  "ogm-platform",
  "ogm-plugin-api",
  "ogm-protocol",
+ "ogm-store-api",
  "raw-window-handle",
  "serde",
  "serde_json",

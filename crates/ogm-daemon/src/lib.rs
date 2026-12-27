@@ -13,7 +13,9 @@ use ogm_platform::{Endpoint, Paths, Scope, Uses};
 use ogm_plugins::{HostOptions, PluginFolder};
 use ogm_protocol::Peer;
 use ogm_protocol::agent::AgentRegistry;
-use ogm_protocol::api::{ApiServer, Caller};
+use ogm_protocol::api::{ApiServer, Caller, PluginInfo};
+use ogm_store::{Running, Settings, Store};
+use tokio::sync::Notify;
 
 /// How long [`Core::shutdown`] may take when a program stops: the actions router, devices
 /// and extensions get half, plugin libraries the rest (a library's own `destroy` allows its plugin 10 s to
@@ -50,8 +52,14 @@ pub async fn build_core_with_plugins(
     mode: &str,
     plugin_folders: Option<Vec<PluginFolder>>,
 ) -> io::Result<(Arc<Core>, Vec<String>)> {
+    // A daemon may be running, whose plugins these are too.
+    let store = Settings {
+        blocked: Some("only the daemon installs and removes plugins".into()),
+        ..Settings::default()
+    };
+    let desktop = Arc::new(LocalDesktop::new());
     let (core, _, warnings) =
-        build_core_with_config(paths, mode, Arc::new(LocalDesktop::new()), plugin_folders).await?;
+        build_core_with_config(paths, mode, desktop, plugin_folders, store).await?;
     Ok((core, warnings))
 }
 
@@ -110,6 +118,7 @@ async fn build_core_with_config(
     mode: &str,
     desktop: Arc<dyn Desktop>,
     plugin_folders: Option<Vec<PluginFolder>>,
+    store: Settings,
 ) -> io::Result<(Arc<Core>, MainConfig, Vec<String>)> {
     let cfg = MainConfig::load(&paths.main_config())?;
     // Extensions and action providers perform desktop actions with `desktop`: on the
@@ -125,7 +134,20 @@ async fn build_core_with_config(
     )
     .await;
     let mut warnings = std::mem::take(&mut loaded.warnings);
-    let parts = loaded.parts(desktop);
+    let running = Running {
+        plugins: (loaded.host.sources())
+            .map(|(manifest, source)| PluginInfo {
+                manifest: manifest.clone(),
+                source: Some(source.clone()),
+            })
+            .collect(),
+        hidden: std::mem::take(&mut loaded.hidden),
+        warnings: warnings.clone(),
+    };
+    let mut parts = loaded.parts(desktop);
+    parts
+        .services
+        .push(Arc::new(Store::new(paths, running, store)));
     let core = Core::with_parts(
         loaded.host,
         CoreOptions {
@@ -152,6 +174,40 @@ pub struct DaemonOptions {
     /// Folders searched for plugin libraries; `None`: the standard ones
     /// (`ogm_plugins::standard_folders`).
     pub plugin_folders: Option<Vec<PluginFolder>>,
+    /// Installing plugins. [`run`] adds how to restart, and what an elevated daemon may not.
+    pub store: Settings,
+}
+
+/// Why [`run`] returned.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ended {
+    Stopped,
+    /// A client asked the daemon to start again ([`start_again`]).
+    Restart,
+}
+
+/// Replaces this process with a new one of the same program, `exe`, and the same arguments.
+/// `exe` is from the start of the program: an update may have moved the file since. Only
+/// returns if that failed.
+#[cfg(unix)]
+pub fn start_again(exe: &std::path::Path) -> io::Error {
+    use std::os::unix::process::CommandExt as _;
+    // The same process for systemd, and nothing of the plugins is left in it.
+    std::process::Command::new(exe)
+        .args(std::env::args_os().skip(1))
+        .exec()
+}
+
+/// Starts the program again and ends this process. Only returns if that failed.
+#[cfg(not(unix))]
+pub fn start_again(exe: &std::path::Path) -> io::Error {
+    let new = std::process::Command::new(exe)
+        .args(std::env::args_os().skip(1))
+        .spawn();
+    match new {
+        Ok(_) => std::process::exit(0),
+        Err(e) => e,
+    }
 }
 
 impl DaemonOptions {
@@ -164,12 +220,19 @@ impl DaemonOptions {
             endpoint,
             agents: None,
             plugin_folders: None,
+            store: match std::env::current_exe() {
+                Ok(exe) => Settings {
+                    describe: Box::new(move |lib| ogm_store::probe::in_child(&exe, lib)),
+                    ..Settings::default()
+                },
+                Err(_) => Settings::default(),
+            },
         })
     }
 }
 
-/// Run until `shutdown` resolves.
-pub async fn run(opts: DaemonOptions, shutdown: impl Future<Output = ()>) -> io::Result<()> {
+/// Run until `shutdown` resolves or a client asks for a restart.
+pub async fn run(opts: DaemonOptions, shutdown: impl Future<Output = ()>) -> io::Result<Ended> {
     // Listen first: fails fast if another daemon is running.
     let listener = ogm_platform::listen(&opts.endpoint, opts.scope).await?;
     tracing::info!(endpoint = %opts.endpoint, config = %opts.paths.config_dir.display(), "daemon starting");
@@ -178,8 +241,25 @@ pub async fn run(opts: DaemonOptions, shutdown: impl Future<Output = ()>) -> io:
         Some(agents) => Arc::new(AgentDesktop(agents.clone())),
         None => Arc::new(LocalDesktop::new()),
     };
+    if let Err(e) = ogm_store::recover(&opts.paths.data_dir) {
+        tracing::warn!("the folder of installed plugins: {e}");
+    }
+    let restart = Arc::new(Notify::new());
+    let mut store = opts.store;
+    if ogm_platform::privilege::is_elevated() {
+        // It would not load them either (`ogm_plugins::standard_folders`).
+        store.blocked = Some(
+            "This service runs as administrator, so it only uses plugins from its own folder. \
+             An administrator can put plugin libraries into the folder `plugins` beside ogmd and \
+             restart the service."
+                .into(),
+        );
+    } else {
+        store.restart = Some(restart.clone());
+    }
+    let folders = opts.plugin_folders;
     let (core, cfg, warnings) =
-        build_core_with_config(&opts.paths, "daemon", desktop, opts.plugin_folders.clone()).await?;
+        build_core_with_config(&opts.paths, "daemon", desktop, folders, store).await?;
     for w in warnings {
         tracing::warn!("{w}");
     }
@@ -197,7 +277,7 @@ pub async fn run(opts: DaemonOptions, shutdown: impl Future<Output = ()>) -> io:
     let agents = opts.agents.clone();
     // Connections, ended on shutdown (each holds the core).
     let mut clients: Vec<tokio::task::JoinHandle<()>> = Vec::new();
-    {
+    let ended = {
         let accept = async {
             loop {
                 match listener.accept().await {
@@ -220,17 +300,24 @@ pub async fn run(opts: DaemonOptions, shutdown: impl Future<Output = ()>) -> io:
             }
         };
         tokio::select! {
-            _ = accept => {}
-            _ = shutdown => tracing::info!("shutting down"),
+            _ = accept => Ended::Stopped,
+            _ = shutdown => {
+                tracing::info!("shutting down");
+                Ended::Stopped
+            }
+            _ = restart.notified() => {
+                tracing::info!("restarting");
+                Ended::Restart
+            }
         }
-    }
+    };
     drop(listener);
     for client in &clients {
         client.abort();
     }
     // Bounded, whatever the plugins do; the clients' connections are gone or failing.
     core.shutdown(SHUTDOWN_TIMEOUT).await;
-    Ok(())
+    Ok(ended)
 }
 
 /// Resolves on Ctrl-C, or SIGTERM on Unix (systemd stop).

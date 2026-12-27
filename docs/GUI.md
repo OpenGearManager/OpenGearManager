@@ -385,6 +385,21 @@ A timer that waits 40 ms and then redraws got 20.5 updates a second in the brows
 51 ms. So the fall of a bar is computed from the time that passed, and all meters share one timer
 and are views of their own: a new level does not render the page again.
 
+### 7.6 Installing plugins
+
+[STORE.md](STORE.md) has the whole of it; the daemon does the work. `PluginStore` asks it for its
+`state` when the app opens, which also makes it look for new versions if that is due, and again after
+each change. While something is installed it asks every 0.4 s for the progress, also if another
+client installs. A daemon without the service is met with what the page showed before.
+
+- **Where it shows:** the Plugins page; a banner on the page Devices when a connected device has no
+  plugin, or when a plugin is gone that has settings; the number of updates in the navigation and,
+  for OGM, a line below it; "Updates" on the page Status. Nothing pops up.
+- **Consent** is a dialog that names the address. It cannot be skipped: the daemon refuses an
+  installation from others that does not repeat the address.
+- **After "Restart the service"** the connection is lost and found again as after any restart.
+- **The mock** installs too: `mock.with_store(|s| …)` prepares its state.
+
 ## 8. Tests
 
 `cargo test --workspace` in `ui-native` needs no window or display.
@@ -501,12 +516,13 @@ ui-native/src/
   main.rs  web.rs         start: native, browser
   app.rs  nav.rs  notice.rs  state.rs  store.rs  route.rs    the window, shared state
   ui.rs  theme.rs  assets.rs    frames and small parts, colors, icons and fonts
-  backend/    client.rs (all calls), mixer.rs, native.rs, web.rs, mock/
+  backend/    client.rs (all calls), mixer.rs, plugins.rs, native.rs, web.rs, mock/
   platform/   what differs between native and browser: files, the address, plugin pages
   pages/      devices, device/, manage, actions/, mixer/, plugins/, status; gallery (widgets)
   widgets/    value/ (editor of every kind of setting), curve, keys (key layouts), meter
   actions/    ActionsStore: the draft of the whole document, its edits
   model/      the mixer's logic, equalizer and AutoEQ; mixer_store.rs has the MixerStore
+  plugin_store.rs         PluginStore: what is installed and could be, and installing (§7.6)
   desktop/    window, tray, one app per user, service, agent, plugin pages; not in the browser
   disconnected.rs         what stands over every page while there is no daemon
 ui-native/tests/<page>.rs  tests/common/  examples/screenshots.rs
@@ -519,7 +535,7 @@ ui-native/plugin-page/  (§7.1)
 
 1. Make `Page::new(&state, window, cx)` with `impl Render`, a `Route` for it in `route.rs`, and
    route it in `pages/mod.rs`; put its entry into `nav.rs`.
-   `AppState` has the entities `store`, `actions` and `mixer`; `state.client(cx)` makes calls.
+   `AppState` has the entities `store`, `actions`, `mixer` and `plugins`; `state.client(cx)` makes calls.
 2. Render `ui::Page::new("my-page", "Title")` with `.action(button)` and `.child(…)`: it
    scrolls and limits the width.
 3. Observe what you show: `cx.observe(&state.store, |_, _, cx| cx.notify()).detach()`. For

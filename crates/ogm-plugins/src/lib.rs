@@ -252,10 +252,25 @@ fn folders(
     unique
 }
 
+/// Whether a library is in a folder that belongs to the program ([`standard_folders`] 1 and 2):
+/// whatever installed OGM put it there.
+pub fn in_system_folder(library: &Path) -> bool {
+    let exe = std::env::current_exe().ok();
+    let own = folders(exe.as_deref().and_then(Path::parent), None, &[], None, true);
+    own.iter().any(|f| library.parent() == Some(&f.path))
+}
+
 /// The libraries in `folders`, one per plugin id (a later folder wins), with the manifests
 /// read. Nothing is started. Files that are not plugins become warnings.
 pub fn scan(folders: &[PluginFolder]) -> (Vec<Library>, Vec<String>) {
+    let (libraries, _, warnings) = scan_all(folders);
+    (libraries, warnings)
+}
+
+/// [`scan`], and in the middle the libraries that others with their id came before.
+fn scan_all(folders: &[PluginFolder]) -> (Vec<Library>, Vec<Library>, Vec<String>) {
     let mut libraries: Vec<Library> = Vec::new();
+    let mut hidden = Vec::new();
     let mut warnings = Vec::new();
     for file in folders.iter().flat_map(PluginFolder::libraries) {
         match Library::open(&file) {
@@ -265,14 +280,14 @@ pub fn scan(folders: &[PluginFolder]) -> (Vec<Library>, Vec<String>) {
             {
                 Some(earlier) => {
                     tracing::info!(plugin = %lib.manifest().id, file = %file.display(), replaces = %earlier.path().display(), "plugin library overrides another");
-                    *earlier = lib;
+                    hidden.push(std::mem::replace(earlier, lib));
                 }
                 None => libraries.push(lib),
             },
             Err(e) => warnings.push(format!("{}: {e}", file.display())),
         }
     }
-    (libraries, warnings)
+    (libraries, hidden, warnings)
 }
 
 /// Manifests of every plugin available without starting any: libraries in the standard
@@ -315,6 +330,8 @@ pub struct Loaded {
     /// from `Core::on_shutdown`) while others still hold them; dropping them all stops
     /// them too.
     pub libraries: Vec<Arc<RemotePlugin>>,
+    /// Libraries that were not used, as another with the same id in a later folder came first.
+    pub hidden: Vec<(PluginManifest, PathBuf)>,
     /// Problems with single plugins (one bad plugin does not stop the daemon).
     pub warnings: Vec<String>,
 }
@@ -327,6 +344,7 @@ impl Loaded {
             extensions: std::mem::take(&mut self.extensions),
             providers: std::mem::take(&mut self.providers),
             desktop: Some(desktop),
+            ..CoreParts::default()
         }
     }
 }
@@ -454,7 +472,7 @@ async fn load_with(
         Some(f) => f.clone(),
         None => standard_folders(cfg, opts.data_dir.as_deref()),
     };
-    let (libraries, scan_warnings) = scan(&folders);
+    let (libraries, hidden, scan_warnings) = scan_all(&folders);
     warnings.extend(scan_warnings);
 
     warnings.extend(cfg.obsolete_keys());
@@ -540,6 +558,9 @@ async fn load_with(
         extensions,
         providers,
         libraries: started.libraries,
+        hidden: (hidden.iter())
+            .map(|l| (l.manifest().clone(), l.path().to_path_buf()))
+            .collect(),
         warnings,
     }
 }

@@ -27,6 +27,7 @@ use crate::config::{
     save_devices_config, stored_actions,
 };
 use crate::extension::{Extension, GroupsChanged};
+use crate::service::Service;
 
 pub struct CoreOptions {
     pub paths: Paths,
@@ -41,6 +42,8 @@ pub struct CoreParts {
     pub extensions: Vec<Arc<dyn Extension>>,
     pub providers: Vec<Arc<dyn ActionProvider>>,
     pub desktop: Option<Arc<dyn Desktop>>,
+    /// Parts of the program that clients call like extensions.
+    pub services: Vec<Arc<dyn Service>>,
 }
 
 /// Maps router errors to client API errors.
@@ -106,6 +109,7 @@ pub struct Core {
     /// waiting for that extension.
     operations: std::sync::Mutex<HashMap<DeviceId, Arc<Mutex<()>>>>,
     errors: std::sync::Mutex<HashMap<DeviceId, String>>,
+    services: Vec<Arc<dyn Service>>,
     extensions: Vec<Arc<dyn Extension>>,
     /// The API the extensions got in `start`.
     extension_api: OnceLock<Arc<dyn Api>>,
@@ -334,6 +338,7 @@ impl Core {
             extensions,
             providers,
             desktop,
+            services,
         } = parts;
         let mut early_warnings = Vec::new();
         let path = actions_path(&opts.paths.config_dir);
@@ -376,6 +381,7 @@ impl Core {
                 operations: std::sync::Mutex::new(HashMap::new()),
                 errors: std::sync::Mutex::new(HashMap::new()),
                 extensions,
+                services,
                 extension_api: OnceLock::new(),
                 descriptors: std::sync::Mutex::new(HashMap::new()),
                 groups_epoch: AtomicU64::new(0),
@@ -384,6 +390,10 @@ impl Core {
                 plugin_stops: std::sync::Mutex::new(Vec::new()),
             }
         })
+    }
+
+    fn service(&self, name: &str) -> Option<&Arc<dyn Service>> {
+        self.services.iter().find(|s| s.name() == name)
     }
 
     /// The actions router.
@@ -1429,6 +1439,9 @@ impl Api for Core {
         method: &str,
         params: ogm_plugin_api::Value,
     ) -> ApiResult<ogm_plugin_api::Value> {
+        if let Some(service) = self.service(extension) {
+            return service.call(method, params).await;
+        }
         // Action providers first: their settings components call them this way.
         if let Some(provider) = self.router.provider(extension) {
             return provider
@@ -1640,7 +1653,14 @@ impl Api for ExtensionApi {
         method: &str,
         params: Value,
     ) -> ApiResult<Value> {
-        self.core()?.extension_call(extension, method, params).await
+        let core = self.core()?;
+        if core.service(extension).is_some() {
+            return Err(RpcError::new(
+                RpcError::PERMISSION_DENIED,
+                format!("`{extension}` is not for plugins"),
+            ));
+        }
+        core.extension_call(extension, method, params).await
     }
 
     async fn actions_types(&self) -> ApiResult<Vec<ProviderTypes>> {

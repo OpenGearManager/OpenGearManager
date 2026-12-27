@@ -66,6 +66,7 @@ Those marked (ogm-sdk) are in the repository of that name, drivers in one each (
 | `ogm-platform` | MIT | All OS-specific code (IPC, service, paths, hotplug, input, privileges); see §3.12. |
 | `ogm-capabilities` (ogm-sdk) | MIT | Standard capability specs and conformance checks (§3.13). |
 | `ogm-actions` | MIT | Actions router: joins action providers' ports to device controls (`actions.toml`), gesture timing, pages ([ACTIONS.md](ACTIONS.md)). |
+| `ogm-store`, `ogm-store-api` | MIT | Installs plugins from releases and looks for new versions, for the daemon; the methods and types for clients ([STORE.md](STORE.md)). |
 | `ogm-core` | MIT | Device registry, config store, actions router, event bus. Library — usable without daemon. |
 | `ogm-daemon` | MIT | Long-running service; exposes client API over Unix socket / Windows named pipe. |
 | `ogm-agent` | MIT | Per-user helper (Windows: input injection, foreground app, tray) talking to the service. |
@@ -257,8 +258,9 @@ ogm get <device> <key>
 ogm set <device> <key>=<value> ...  # validated, applied, persisted (unless --no-save)
 ogm action <device> <action> [json]
 ogm profile list|apply|save <name>
-ogm plugins list|enable|disable
-ogm daemon run|status               # run in foreground
+ogm plugins                         # what is loaded, and from where
+ogm plugin list|available|install|update|remove|rollback|sources|checks   # STORE.md
+ogm daemon run|status|restart       # run in foreground
 ogm --direct ...                    # no daemon, embed core (one-shot apply, e.g. from scripts)
 ```
 
@@ -473,7 +475,8 @@ Implemented in M2; protocol notes and open points: `docs/protocols/logitech-hidp
 | **Audio mixer** ✅ code (2026-12-25), ⏳ hardware | [MIXER.md](https://github.com/OpenGearManager/ogm-plugin-mixer/blob/main/docs/MIXER.md): `plugins/mixer`, Linux only: channels the user creates, routed to any number of PipeWire devices, with volume, EQ and headphone surround; programs mapped by rules. What is not verified yet is listed in MIXER.md §11. |
 | **App in GPUI** ✅ (2026-12-25; in use on the owner's desktop, the old `ui/` removed) | [GUI.md](GUI.md): `ui-native/` replaces the Tauri app as `ogm-ui`: every page, a tray, one app per user, no embedded core. The same pages in a browser through `ogm-web`, with a login. Settings pages of plugins in `ogm-plugin-page`. The Arch package has all three. `ui/` is removed once the new app is confirmed (GUI.md §9.1); GUI.md §10 lists what nobody has checked. |
 | **Repositories** ✅ (2026-12-26) | §9.1 |
-| Later | Planned: support for eye trackers (Tobii) and for plugins made with the Stream Deck SDK. Browsing and installing plugins from within OGM. Per-application profiles (active window detection: X11/Wayland compositor-specific, Win32), plugin UI extensions, packaging (Flatpak/AUR/deb, MSI), i18n. |
+| **Installing plugins** ✅ code (2026-12-27) | [STORE.md](STORE.md): browse, install, update, roll back and remove plugins in the app, the browser and with `ogm plugin`, from `ogm-plugin-index` or any repository. Updates of plugins and of OGM are shown, never installed by themselves. The package has no plugins but the built-in actions; after an upgrade the app offers those that are set up. Not done: signatures, installing for a daemon that runs as root or as the Windows service, automatic updates. |
+| Later | Planned: support for eye trackers (Tobii) and for plugins made with the Stream Deck SDK. Per-application profiles (active window detection: X11/Wayland compositor-specific, Win32), plugin UI extensions, packaging (Flatpak/AUR/deb, MSI), i18n. |
 
 ## 6. Tech choices
 
@@ -551,6 +554,7 @@ One repository until 2026-12-26; its history stays with the old one. Now, in the
 | `OpenGearManager` | This one: core, daemon, CLI, app, bridge, the built-in actions, packaging |
 | `ogm-sdk` | What a plugin needs to compile and to be tested, and the interface between plugins and OGM (docs/PLUGINS.md there) |
 | `ogm-plugin-template` | What every plugin repository looks like, and the CI and release workflows they all call |
+| `ogm-plugin-index` | The list of plugins that OGM offers |
 | `ogm-plugin-logitech`, `-streamdeck`, `-steelseries`, `-nvidia`, `-mixer` | A plugin each, with its protocol notes, releases and what only it needs (the NVIDIA helper with its units, `ogm-mixer`) |
 
 - **Dependencies** go one way: ogm-sdk ← plugins ← this repository, by git tag. This repository takes
@@ -561,6 +565,6 @@ One repository until 2026-12-26; its history stays with the old one. Now, in the
   that depends on this repository: that way no lock file depends on itself in a circle.
 - **Working on several at once**: a `.cargo/config.toml` in the folder that holds the clones, with
   `[patch."https://github.com/OpenGearManager/ogm-sdk"]` and paths (not to be committed anywhere).
-- **Later**: OGM installs plugins from the releases of their repositories, from a list of ours or an
-  address the user gives. The file it will read, `ogm-plugin.json`, is made already (docs/RELEASES.md
-  of ogm-sdk).
+- **Installing plugins**: OGM installs them from the releases of their repositories, from the list in
+  `ogm-plugin-index` or an address the user gives ([STORE.md](STORE.md)). The package has none but the
+  built-in actions.

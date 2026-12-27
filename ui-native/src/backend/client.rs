@@ -19,6 +19,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use super::mixer::MixerClient;
+use super::plugins::PluginsClient;
 use super::{Backend, Update};
 
 /// A call on its way. It is sent when it is made, not when it is awaited; dropping this only
@@ -164,6 +165,11 @@ impl Client {
     }
 
     // ---- extensions, all privileged
+
+    /// Installing plugins.
+    pub fn plugin_store(&self) -> PluginsClient {
+        PluginsClient(self.clone())
+    }
 
     /// A method of an extension or action provider, untyped.
     pub fn extension_call(&self, extension: &str, method: &str, params: Value) -> Call<Value> {

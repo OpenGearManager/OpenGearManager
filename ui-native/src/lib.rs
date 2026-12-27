@@ -25,6 +25,7 @@ pub mod nav;
 pub mod notice;
 pub mod pages;
 pub mod platform;
+pub mod plugin_store;
 pub mod route;
 pub mod state;
 pub mod store;

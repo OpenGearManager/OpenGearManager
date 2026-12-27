@@ -8,6 +8,7 @@ use crate::actions::ActionsStore;
 use crate::backend::Client;
 use crate::mixer_store::MixerStore;
 use crate::pages::device::Drafts;
+use crate::plugin_store::PluginStore;
 use crate::route::Route;
 use crate::store::Store;
 
@@ -22,6 +23,8 @@ pub struct AppState {
     pub drafts: Entity<Drafts>,
     /// The mixer's document and the changes on their way.
     pub mixer: Entity<MixerStore>,
+    /// What plugins there are to install, and what runs of it.
+    pub plugins: Entity<PluginStore>,
 }
 
 impl AppState {
@@ -31,6 +34,7 @@ impl AppState {
             actions: cx.new(|cx| ActionsStore::new(store.clone(), cx)),
             drafts: cx.new(|_| Drafts::default()),
             mixer: cx.new(|cx| MixerStore::new(store.clone(), cx)),
+            plugins: cx.new(|cx| PluginStore::new(store.clone(), cx)),
             store,
         }
     }

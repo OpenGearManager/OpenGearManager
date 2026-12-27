@@ -38,6 +38,8 @@ ogm-actions = { path = "crates/ogm-actions", version = "0.1.0" }
 ogm-plugins = { path = "crates/ogm-plugins", version = "0.1.0", default-features = false }
 ogm-daemon = { path = "crates/ogm-daemon", version = "0.1.0", default-features = false }
 ogm-plugin-actions = { path = "plugins/actions", version = "0.1.0" }
+ogm-store = { path = "crates/ogm-store", version = "0.1.0" }
+ogm-store-api = { path = "crates/ogm-store-api", version = "0.1.0" }
 ogm-desktop = { path = "crates/ogm-desktop", version = "0.1.0" }
 
 # What plugins compile with (repository ogm-sdk). One tag for all of it, and the same as in
@@ -46,6 +48,7 @@ ogm-capabilities = { git = "https://github.com/OpenGearManager/ogm-sdk", tag = "
 ogm-plugin-api = { git = "https://github.com/OpenGearManager/ogm-sdk", tag = "v0.1.0", version = "0.1.0" }
 ogm-plugin-dummy = { git = "https://github.com/OpenGearManager/ogm-sdk", tag = "v0.1.0", version = "0.1.0" }
 ogm-plugin-host = { git = "https://github.com/OpenGearManager/ogm-sdk", tag = "v0.1.0", version = "0.1.0" }
+ogm-plugin-release = { git = "https://github.com/OpenGearManager/ogm-sdk", tag = "v0.1.0", version = "0.1.0" }
 ogm-plugin-sdk = { git = "https://github.com/OpenGearManager/ogm-sdk", tag = "v0.1.0", version = "0.1.0" }
 ogm-protocol = { git = "https://github.com/OpenGearManager/ogm-sdk", tag = "v0.1.0", version = "0.1.0" }
 ogm-render = { git = "https://github.com/OpenGearManager/ogm-sdk", tag = "v0.1.0", version = "0.1.0" }

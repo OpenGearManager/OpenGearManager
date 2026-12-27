@@ -11,6 +11,7 @@
 //! ```
 
 pub mod mixer;
+pub mod plugins;
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -40,6 +41,7 @@ use serde_json::{Value, json};
 
 use super::{Backend, Connection, Update};
 use mixer::MockMixer;
+use plugins::MockPlugins;
 
 const FIXTURE: &str = include_str!("fixture.json");
 const EXAMPLE: &str = include_str!("example.json");
@@ -129,6 +131,7 @@ pub struct MockBackend {
     types: Vec<ProviderTypes>,
     actions: RefCell<ActionsDocument>,
     mixer: Option<RefCell<MockMixer>>,
+    store: RefCell<MockPlugins>,
     /// Refuse calls that need privilege, as `ogm-web` does by default.
     pub read_only: bool,
     /// What `config.reload` finds wrong in the files.
@@ -178,6 +181,7 @@ impl MockBackend {
     fn build(fixture: Fixture) -> Self {
         let (tx, rx) = unbounded();
         let mock = Self {
+            store: RefCell::new(MockPlugins::new(&fixture.plugins)),
             devices: RefCell::new(fixture.devices),
             plugins: fixture.plugins,
             types: fixture.action_types,
@@ -259,6 +263,11 @@ impl MockBackend {
         let result = f(&mut mixer.borrow_mut());
         self.mixer_changed();
         result
+    }
+
+    /// Change what there is to install.
+    pub fn with_store<R>(&self, f: impl FnOnce(&mut MockPlugins) -> R) -> R {
+        f(&mut self.store.borrow_mut())
     }
 
     /// Let the next call of `method` fail. A call of an extension is named
@@ -559,11 +568,27 @@ impl MockBackend {
         Ok(Value::Null)
     }
 
+    /// The daemon is gone for a moment after a restart.
+    fn restart_after(
+        &self,
+        method: &str,
+        answer: Result<Value, RpcError>,
+    ) -> Result<Value, RpcError> {
+        if method == ogm_store_api::RESTART && answer.is_ok() {
+            self.connection(Connection::Disconnected("The daemon restarts.".into()));
+            self.connection(Connection::Demo);
+        }
+        answer
+    }
+
     fn extension(&self, extension: &str, method: &str, p: Value) -> Result<Value, RpcError> {
         if let (Some(mixer), mixer_model::PLUGIN_ID) = (&self.mixer, extension) {
             let answer = mixer.borrow_mut().call(method, p);
             self.mixer_changed();
             return answer;
+        }
+        if extension == ogm_store_api::SERVICE {
+            return self.restart_after(method, self.store.borrow_mut().call(method, p));
         }
         if (extension, method) == ("example", "page") && !self.plugins.is_empty() {
             return Ok(json!({ "message": "The mock has no plugin settings pages." }));

@@ -14,9 +14,10 @@ _renamed() {
 >> If you used the NVIDIA helper, before the last one:
 >>   sudo systemctl stop opm-nvidia-helper.socket opm-nvidia-helper.service
 >>   sudo systemctl disable opm-nvidia-helper.socket opm-nvidia-helper.service
->>   sudo systemctl enable --now ogm-nvidia-helper.socket
 >> If you used the UI in a browser, after it:  systemctl --user enable --now ogm-web.service
 >> The daemon moves your settings to ~/.config/ogm and ~/.local/share/ogm when it starts.
+>> The plugins for your devices are not in the package any more. Install those you used:
+>>   ogm plugin install --missing --restart
 END
     return
   done
@@ -31,12 +32,41 @@ post_install() {
   echo ">> The app (ogm-ui) needs it, and offers to start it when it does not run."
   echo ">> The same UI in a browser: ogm-web set-password; systemctl --user enable --now ogm-web"
   echo ">> OGM leaves devices alone until you manage them (app, or: ogm devices; ogm manage <n>)."
-  echo ">> NVIDIA tuning (power limit, offsets, fans) needs the root helper; it lets members"
-  echo ">> of wheel tune the GPU:  systemctl enable --now ogm-nvidia-helper.socket"
-  echo ">> then restart the daemon:  systemctl --user restart ogm"
+  echo ">> Support for devices comes as plugins, which you install: in the app under Plugins,"
+  echo ">> \"Get plugins\", or with: ogm plugin available; ogm plugin install <id>"
   _renamed
+}
+
+# Older packages had the plugins in them. Their files are there before the upgrade only, so that
+# is noted for after it.
+_had_plugins=/run/opengearmanager-had-plugins
+
+pre_upgrade() {
+  local lib
+  for lib in /usr/lib/opengearmanager/plugins/libogm_plugin_*.so; do
+    case "$lib" in
+      */libogm_plugin_actions.so | */libogm_plugin_\*.so) ;;
+      *) : 2>/dev/null >"$_had_plugins"; return ;;
+    esac
+  done
+}
+
+_plugins_left() {
+  [ -e "$_had_plugins" ] || return
+  rm -f "$_had_plugins"
+  cat <<'END'
+>> THE PLUGINS FOR YOUR DEVICES ARE NO LONGER IN THIS PACKAGE. After the daemon restarts, your
+>> devices are gone until you install them. Your settings are kept. In the app, one button on the
+>> Devices page does it; or, as your user:
+>>   systemctl --user restart ogm
+>>   ogm plugin install --missing --restart
+>> Plugins you had added to the package yourself: ogm plugin install --file <library>
+>> If you used the NVIDIA helper (power limit, offsets, fans): its files are gone too. OGM shows
+>> the commands to put them back after you installed the plugin (Plugins page, or: ogm plugin list).
+END
 }
 
 post_upgrade() {
   post_install
+  _plugins_left
 }

@@ -11,7 +11,6 @@ and run:
 # If you used the NVIDIA helper:
 sudo systemctl stop opm-nvidia-helper.socket opm-nvidia-helper.service
 sudo systemctl disable opm-nvidia-helper.socket opm-nvidia-helper.service
-sudo systemctl enable --now ogm-nvidia-helper.socket
 
 systemctl --user stop opm.service opm-web.service
 systemctl --user disable opm.service opm-web.service
@@ -19,6 +18,9 @@ systemctl --user enable --now ogm.service
 
 # If you used the UI in a browser:
 systemctl --user enable --now ogm-web.service
+
+# The plugins for your devices, which are not in the package any more (next section):
+ogm plugin install --missing --restart
 ```
 
 `disable` says that the unit does not exist, as its file is gone with the old package, and removes
@@ -44,31 +46,48 @@ one does not move settings that are in use: it ends and says so.
   `ogm service install`.
 - **Pins and shortcuts** of the app (`opm-ui.desktop`) have to be made again.
 
-## Plugin libraries
+## Plugins
 
-Drivers and the action providers are plugin libraries that OGM loads at start
-([docs/PLUGINS.md](https://github.com/OpenGearManager/ogm-sdk/blob/main/docs/PLUGINS.md) of ogm-sdk). The built-in actions
-(keys, text, media, pages, device settings, ...) are in this repository:
-`cargo build --release --lib -p ogm-plugin-actions`. Every other plugin has a repository,
-`ogm-plugin-<id>`, where `cargo build --release` builds it; a package should have `logitech`,
-`mixer` (Linux only), `nvidia`, `steelseries` and `streamdeck`. Install the libraries to the system
-plugin folder, which is found relative to the executables:
+**A package has no plugins but the built-in actions**
+(`cargo build --release --lib -p ogm-plugin-actions`). Users install the others from their
+repositories' releases, in the app or with `ogm plugin install` ([docs/STORE.md](../docs/STORE.md)).
+Until 2026-12-26 the Arch package had them all. After the upgrade from such a package:
+
+- The daemon starts without them, and the devices are gone until they are installed. Settings stay.
+- The daemon sees from the settings which plugins were used and warns in its log. The app shows it
+  on the pages Devices and Plugins, with one button that installs them and restarts the service.
+  `ogm plugin install --missing --restart` does the same.
+- A plugin that the old package had and the list does not (one you added to the PKGBUILD) is only
+  mentioned. Keep its library before you upgrade, and install it with
+  `ogm plugin install --file <library>`.
+- The NVIDIA helper and its units are gone from the package too. `sudo systemctl disable
+  ogm-nvidia-helper.socket` removes what `enable` left; or follow the commands that OGM shows with
+  the plugin, which put the helper back.
+
+What the package has to do:
+
+- **Say that it is one:** compile with `OGM_PACKAGE_MANAGER=<its name>` in the environment. OGM then
+  does not look for its own new versions, and says that they come from there.
+- **Bring the udev rules** (below). They are for all plugins in the list, so nobody needs an
+  administrator to use one.
+
+The system plugin folder is found relative to the executables:
 
 | System | Executables | Plugin libraries |
 |---|---|---|
 | Linux (packages) | `/usr/bin/ogm`, `/usr/bin/ogmd` | `/usr/lib/opengearmanager/plugins/libogm_plugin_<id>.so` |
 | Windows, portable | `ogm.exe`, `ogmd.exe` in one folder | the same folder (`ogm_plugin_<id>.dll`) or its `plugins` subfolder |
 
-Users add their own in `~/.local/share/ogm/plugins` (Linux) or `%APPDATA%\ogm\data\plugins`
-(Windows). The daemon running as root or as the Windows service only loads the system
+What users install is in `~/.local/share/ogm/plugins` (Linux) or `%APPDATA%\ogm\data\plugins`
+(Windows), and comes before the system's. The daemon running as root or as the Windows service only loads the system
 folder and the executable's folder. Do not ship `libogm_plugin_dummy` (test device).
 `ogm plugins` lists what was loaded from where.
 
 ## Linux
 
 - `linux/ogm.service`: systemd **user** unit for `ogmd`.
-- udev rules: generated from the plugins' manifests (the plugin libraries `ogm` finds, or
-  the running daemon's plugins), so they always match:
+- udev rules: for the devices of the plugins in OpenGearManager's list, of those you installed and
+  of those `ogm` or the running daemon loads:
   ```sh
   ogm udev-rules | sudo tee /etc/udev/rules.d/70-ogm.rules
   sudo udevadm control --reload && sudo udevadm trigger
@@ -79,7 +98,8 @@ folder and the executable's folder. Do not ship `libogm_plugin_dummy` (test devi
 
 ### Audio mixer (PipeWire)
 
-The plugin library `libogm_plugin_mixer.so` links `libpipewire-0.3.so.0` and is made for
+The plugin is installed like the others and needs nothing from a package but PipeWire. Its library
+`libogm_plugin_mixer.so` links `libpipewire-0.3.so.0` and is made for
 PipeWire with WirePlumber. Where that library is missing, only this plugin fails to load
 (a warning at start). To build: libpipewire's headers (1.0 or later) and libclang (Debian / Ubuntu
 `libpipewire-0.3-dev libclang-dev`, Arch `libpipewire clang`). Its file is
@@ -87,8 +107,8 @@ PipeWire with WirePlumber. Where that library is missing, only this plugin fails
 ([docs/MIXER.md](https://github.com/OpenGearManager/ogm-plugin-mixer/blob/main/docs/MIXER.md) of ogm-plugin-mixer).
 
 It runs inside the daemon. To run it as a process of its own, so that a crash in PipeWire's
-code cannot end the daemon, install `ogm-mixer` next to the plugin library
-(`cargo build --release` in ogm-plugin-mixer builds it; the Arch package has it) and
+code cannot end the daemon, it needs `ogm-mixer` next to the plugin library (OGM installs both;
+`cargo build --release` in ogm-plugin-mixer builds it):
 set `Environment=OGM_MIXER_OWN_PROCESS=1` with `systemctl --user edit ogm` (MIXER.md §4.3).
 
 ### NVIDIA tuning (root helper)
@@ -98,7 +118,9 @@ its units belong to the plugin and are in its repository
 ([README](https://github.com/OpenGearManager/ogm-plugin-nvidia#tuning-on-linux)): `ogm-nvidia-helper` goes to
 `/usr/lib/opengearmanager`, `packaging/linux/ogm-nvidia-helper.{service,socket}` to
 `/usr/lib/systemd/system`. Built there with
-`cargo build --release --features helper --bin ogm-nvidia-helper`. A package enables nothing:
+`cargo build --release --features helper --bin ogm-nvidia-helper`. OGM downloads and checks them
+with the plugin, but does not run as root: it shows the commands that put them into place
+(`ogm plugin list`, or the Plugins page). They end with:
 
 ```sh
 sudo systemctl enable --now ogm-nvidia-helper.socket
@@ -159,13 +181,14 @@ running one had loaded:
 | Opened by `ogm-ui` | libwayland-client; libvulkan and libEGL, of which one must lead to a driver |
 | Not needed | libfontconfig (its configuration files are read without it), GTK, WebKitGTK, libpipewire, Node.js |
 | Linked by `ogm-plugin-page` | WebKitGTK 4.1, GTK 3 and what they bring. Without them the app says what is missing |
-| `ogmd`, `ogm`, `ogm-web`, the plugins | glibc and libgcc_s; only the mixer links libpipewire |
+| `ogmd`, `ogm`, `ogm-web`, the built-in actions | glibc and libgcc_s |
+| Plugins that users install | the same; the mixer links libpipewire |
 
 ## Arch Linux
 
-`arch/PKGBUILD` builds all of the above, the daemon and the CLI from this repository's committed
-state, and the five plugins from the tags of their repositories (`_plugins`). It also installs the udev rules, the user unit of the daemon and the
-NVIDIA helper's units; it enables none:
+`arch/PKGBUILD` builds all of the above, the daemon, the CLI and the built-in actions from this
+repository's committed state, and no other plugin. It also installs the udev rules and the user
+units of the daemon and `ogm-web`; it enables none:
 
 ```sh
 cd packaging/arch && makepkg -si

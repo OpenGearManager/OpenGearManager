@@ -36,6 +36,8 @@ use ogm_ui::state::AppState;
 mod actions;
 #[path = "screenshots/mixer.rs"]
 mod mixer;
+#[path = "screenshots/plugins.rs"]
+mod plugins;
 
 /// Every page in every state worth looking at, with the demo devices of the fixture. Add
 /// yours here.
@@ -174,6 +176,14 @@ fn main() -> Result<(), Error> {
     }
     if states {
         for (name, address, mock, steps) in actions::STATES {
+            if wanted(name) {
+                let route = Route::parse(address).ok_or("no such route")?;
+                shoot_after(&options, name, &route, mock, steps)?;
+            }
+        }
+    }
+    if states {
+        for (name, address, mock, steps) in plugins::STATES {
             if wanted(name) {
                 let route = Route::parse(address).ok_or("no such route")?;
                 shoot_after(&options, name, &route, mock, steps)?;

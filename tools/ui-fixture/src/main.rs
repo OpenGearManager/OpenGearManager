@@ -308,6 +308,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             extensions: Vec::new(),
             providers,
             desktop: Some(desktop),
+            services: Vec::new(),
         },
     );
     for w in core.start().await {

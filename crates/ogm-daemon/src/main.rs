@@ -2,7 +2,7 @@
 //! `ogmd`: the OpenGearManager daemon.
 
 use clap::{Parser, ValueEnum};
-use ogm_daemon::{DaemonOptions, init_logging, prepare, run, shutdown_signal};
+use ogm_daemon::{DaemonOptions, Ended, init_logging, prepare, run, shutdown_signal, start_again};
 use ogm_platform::{Endpoint, Scope};
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -49,6 +49,7 @@ fn service_main(stop: tokio::sync::oneshot::Receiver<()>) -> std::io::Result<()>
     block_on(run(opts, async {
         let _ = stop.await;
     }))
+    .map(|_| ())
 }
 
 /// Run `f` on a new runtime; whatever still runs on it afterwards gets a second to end.
@@ -60,12 +61,22 @@ fn block_on<T>(f: impl std::future::Future<Output = std::io::Result<T>>) -> std:
 }
 
 fn main() -> std::process::ExitCode {
+    if let Some(code) = ogm_store::probe::describe_for_parent() {
+        return code;
+    }
     let args = Args::parse();
     init_logging("info");
+    let exe = std::env::current_exe();
     let result = if args.service {
-        ogm_platform::service::run_as_service(service_main)
+        ogm_platform::service::run_as_service(service_main).map(|()| Ended::Stopped)
     } else {
         options(&args).and_then(|opts| block_on(run(opts, shutdown_signal())))
+    };
+    let result = match (result, exe) {
+        (Ok(Ended::Restart), Ok(exe)) => Err(start_again(&exe)),
+        (Ok(Ended::Restart), Err(e)) => Err(e),
+        (Ok(Ended::Stopped), _) => Ok(()),
+        (Err(e), _) => Err(e),
     };
     match result {
         Ok(()) => std::process::ExitCode::SUCCESS,

@@ -20,6 +20,7 @@ allow = [
     "ISC",
     "Zlib",
     "Unicode-3.0",
+    "CDLA-Permissive-2.0", # webpki-roots: the list of certificate authorities, which is data
     "MPL-2.0", # file-level copyleft; OK as an unmodified dependency
 ]
 

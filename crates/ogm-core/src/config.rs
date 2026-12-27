@@ -26,6 +26,7 @@ use toml_edit::{Array, DocumentMut, InlineTable, Item, Table};
 pub struct MainConfig {
     pub plugins: PluginsConfig,
     pub daemon: DaemonConfig,
+    pub updates: UpdatesConfig,
     /// `None`: no `[devices]` table yet (config from before device management).
     pub devices: Option<DevicesConfig>,
 }
@@ -55,6 +56,21 @@ impl Default for DaemonConfig {
     }
 }
 
+/// `[updates]`: looking for new versions of plugins and of OGM. Nothing is ever installed
+/// without being asked to.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct UpdatesConfig {
+    /// Look when the app opens, at most once a day. `false`: only when the user asks.
+    pub check: bool,
+}
+
+impl Default for UpdatesConfig {
+    fn default() -> Self {
+        Self { check: true }
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct PluginsConfig {
@@ -67,6 +83,9 @@ pub struct PluginsConfig {
     /// wins for the same plugin id). Ignored by a daemon running as root or as the Windows
     /// service.
     pub dirs: Vec<PathBuf>,
+    /// Repositories the user added to install plugins from, besides OpenGearManager's list
+    /// (`ogm plugin sources`).
+    pub sources: Vec<String>,
     /// No longer used (`[[plugins.external]]` executables): a plugin executable comes with a
     /// proxy library now. Accepted so older files still load; see [`Self::obsolete_keys`].
     #[serde(skip_serializing)]
@@ -132,9 +151,15 @@ impl MainConfig {
     }
 }
 
-/// Write the `[devices]` lists into the main config, keeping everything else (and comments)
-/// as it is.
-pub fn save_devices_config(path: &Path, devices: &DevicesConfig) -> io::Result<()> {
+/// One change at a time: each reads the file, changes a part and writes all of it.
+static MAIN_CONFIG: Mutex<()> = Mutex::new(());
+
+/// Change the main config, keeping everything else (and comments) as it is.
+fn edit_main_config(
+    path: &Path,
+    edit: impl FnOnce(&mut DocumentMut) -> io::Result<()>,
+) -> io::Result<()> {
+    let _one = MAIN_CONFIG.lock().unwrap_or_else(|e| e.into_inner());
     let text = match std::fs::read_to_string(path) {
         Ok(t) => t,
         Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
@@ -146,32 +171,68 @@ pub fn save_devices_config(path: &Path, devices: &DevicesConfig) -> io::Result<(
             format!("{}: {e}", path.display()),
         )
     })?;
-    if !doc.contains_table("devices") {
-        let mut t = Table::new();
-        t.decor_mut().set_prefix(
-            "\n# Devices OGM controls (ogm manage / pause / resume / unmanage, or the app).\n\
-             # Devices not listed are shown but left alone.\n",
-        );
-        doc.insert("devices", Item::Table(t));
-    }
-    let list = |ids: &[String]| {
-        let mut a: Array = ids.iter().map(String::as_str).collect();
-        for v in a.iter_mut() {
-            v.decor_mut().set_prefix("\n    ");
-        }
-        a.set_trailing("\n");
-        a.set_trailing_comma(!ids.is_empty());
-        Item::Value(a.into())
-    };
-    let t = doc["devices"]
-        .as_table_mut()
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "`devices` must be a table"))?;
-    t.insert("managed", list(&devices.managed));
-    t.insert("paused", list(&devices.paused));
+    edit(&mut doc)?;
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
     write_atomic(path, doc.to_string().as_bytes())
+}
+
+/// The table `name` of the main config, made if it is not there.
+fn main_table<'a>(
+    doc: &'a mut DocumentMut,
+    name: &str,
+    comment: &str,
+) -> io::Result<&'a mut dyn toml_edit::TableLike> {
+    if !doc.contains_key(name) {
+        let mut t = Table::new();
+        t.decor_mut().set_prefix(comment);
+        doc.insert(name, Item::Table(t));
+    }
+    doc[name].as_table_like_mut().ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("`{name}` must be a table"),
+        )
+    })
+}
+
+fn string_list(texts: &[String]) -> Item {
+    let mut a: Array = texts.iter().map(String::as_str).collect();
+    for v in a.iter_mut() {
+        v.decor_mut().set_prefix("\n    ");
+    }
+    a.set_trailing("\n");
+    a.set_trailing_comma(!texts.is_empty());
+    Item::Value(a.into())
+}
+
+/// Write the `[devices]` lists into the main config.
+pub fn save_devices_config(path: &Path, devices: &DevicesConfig) -> io::Result<()> {
+    const COMMENT: &str = "\n# Devices OGM controls (ogm manage / pause / resume / unmanage, or the app).\n\
+                           # Devices not listed are shown but left alone.\n";
+    edit_main_config(path, |doc| {
+        let t = main_table(doc, "devices", COMMENT)?;
+        t.insert("managed", string_list(&devices.managed));
+        t.insert("paused", string_list(&devices.paused));
+        Ok(())
+    })
+}
+
+/// Write `plugins.sources` into the main config.
+pub fn save_plugin_sources(path: &Path, sources: &[String]) -> io::Result<()> {
+    edit_main_config(path, |doc| {
+        main_table(doc, "plugins", "\n")?.insert("sources", string_list(sources));
+        Ok(())
+    })
+}
+
+/// Write `updates.check` into the main config.
+pub fn save_update_check(path: &Path, check: bool) -> io::Result<()> {
+    edit_main_config(path, |doc| {
+        main_table(doc, "updates", "\n")?.insert("check", toml_edit::value(check));
+        Ok(())
+    })
 }
 
 /// `actions.toml` in the config directory.
@@ -537,6 +598,42 @@ mod tests {
             MainConfig::load(Path::new("/nonexistent/ogm.toml")).unwrap(),
             MainConfig::default()
         );
+    }
+
+    #[test]
+    fn main_config_is_changed_in_place() {
+        let (_, dir) = store();
+        let path = dir.join("ogm.toml");
+        // From nothing.
+        save_update_check(&path, false).unwrap();
+        assert!(!MainConfig::load(&path).unwrap().updates.check);
+
+        std::fs::write(&path, "# mine\n[plugins] # here\ndisabled = [\"x\"]\n").unwrap();
+        let sources = ["https://github.com/a/b".to_owned()];
+        save_plugin_sources(&path, &sources).unwrap();
+        save_update_check(&path, false).unwrap();
+        let devices = DevicesConfig {
+            managed: vec!["x:1".into()],
+            ..Default::default()
+        };
+        save_devices_config(&path, &devices).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.starts_with("# mine\n[plugins] # here\n"), "{text}");
+        let config = MainConfig::load(&path).unwrap();
+        assert_eq!(config.plugins.sources, sources);
+        assert_eq!(config.plugins.disabled, ["x"]);
+        assert!(!config.updates.check);
+        assert_eq!(config.devices.unwrap().managed, ["x:1"]);
+        save_plugin_sources(&path, &[]).unwrap();
+        assert!(MainConfig::load(&path).unwrap().plugins.sources.is_empty());
+
+        // Not one that is broken, nor one that says something else there.
+        for broken in ["[plugins\n", "plugins = 1\n"] {
+            std::fs::write(&path, broken).unwrap();
+            save_plugin_sources(&path, &sources).unwrap_err();
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), broken);
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

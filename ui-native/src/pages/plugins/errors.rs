@@ -34,13 +34,17 @@ pub fn plain(e: &RpcError) -> String {
 }
 
 /// A capital at the start and a full stop at the end.
-pub(in crate::pages) fn sentence(text: &str) -> String {
+pub(crate) fn sentence(text: &str) -> String {
     let mut chars = text.chars();
     let Some(first) = chars.next() else {
         return "Something went wrong, and the daemon did not say what.".into();
     };
-    // A path or a quoted name stays as it is.
-    let mut out: String = first.to_uppercase().chain(chars).collect();
+    // A path or a quoted name stays as it is, and so does an address.
+    let mut out: String = if text.starts_with("https://") {
+        text.to_owned()
+    } else {
+        first.to_uppercase().chain(chars).collect()
+    };
     if !out.ends_with(['.', '!', '?']) {
         out.push('.');
     }
@@ -81,6 +85,7 @@ mod tests {
             assert!(!said.contains("os error"), "{said}");
         }
         assert_eq!(say("core not running"), "Core not running.");
+        assert_eq!(say("https://x.example: no"), "https://x.example: no.");
         assert!(!say("").is_empty());
         let denied = RpcError::new(RpcError::PERMISSION_DENIED, "x");
         assert!(plain(&denied).contains("may look"));

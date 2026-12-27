@@ -17,13 +17,14 @@ macro_rules! out {
 mod actions;
 mod format;
 mod mixer;
+mod plugin;
 
 use std::error::Error;
 use std::process::ExitCode;
 use std::sync::Arc;
 
 use clap::{Parser, Subcommand, ValueEnum};
-use ogm_daemon::{DaemonOptions, shutdown_signal};
+use ogm_daemon::{DaemonOptions, Ended, shutdown_signal, start_again};
 use ogm_platform::{Endpoint, Paths, Scope};
 use ogm_plugin_api::schema::Kind;
 use ogm_plugin_api::{DeviceDescriptor, DeviceId, Management, Value, Values};
@@ -67,6 +68,11 @@ enum Cmd {
     Status,
     /// List loaded plugins.
     Plugins,
+    /// Install, update and remove plugins.
+    Plugin {
+        #[command(subcommand)]
+        cmd: plugin::PluginCmd,
+    },
     /// List devices: managed, paused and unmanaged (found but left alone).
     Devices {
         /// Re-run discovery first.
@@ -148,6 +154,8 @@ enum Cmd {
 enum DaemonCmd {
     /// Run the daemon in the foreground.
     Run,
+    /// Let the running daemon start again, for example to load new plugins.
+    Restart,
 }
 
 #[derive(Subcommand)]
@@ -157,8 +165,18 @@ enum ServiceCmd {
 }
 
 fn main() -> ExitCode {
+    // `ogm daemon run` is a daemon too, and tries new plugins out with this program.
+    if let Some(code) = ogm_store::probe::describe_for_parent() {
+        return code;
+    }
+    let exe = std::env::current_exe();
     let cli = Cli::parse();
-    let daemon = matches!(cli.cmd, Cmd::Daemon { .. });
+    let daemon = matches!(
+        cli.cmd,
+        Cmd::Daemon {
+            cmd: DaemonCmd::Run
+        }
+    );
     ogm_daemon::init_logging(if daemon { "info" } else { "warn" });
     let rt = match tokio::runtime::Runtime::new() {
         Ok(rt) => rt,
@@ -170,6 +188,11 @@ fn main() -> ExitCode {
     let result = rt.block_on(run(cli));
     // Whatever still runs (a connection's tasks) gets a second to end.
     rt.shutdown_timeout(std::time::Duration::from_secs(1));
+    let result = match result {
+        Ok(Ended::Restart) => Err(exe.map_or_else(|e| e, |exe| start_again(&exe)).into()),
+        Ok(Ended::Stopped) => Ok(()),
+        Err(e) => Err(e),
+    };
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
@@ -258,19 +281,24 @@ async fn api(cli: &Cli) -> Result<(Arc<dyn Api>, Option<Arc<ogm_core::Core>>)> {
     Ok((core.clone(), Some(core)))
 }
 
-async fn run(cli: Cli) -> Result {
+async fn run(cli: Cli) -> Result<Ended> {
+    if let Cmd::Daemon {
+        cmd: DaemonCmd::Run,
+    } = &cli.cmd
+    {
+        let mut opts = DaemonOptions::new(scope(&cli))?;
+        ogm_daemon::prepare(scope(&cli), &opts.paths)?;
+        if let Some(s) = &cli.socket {
+            opts.endpoint = Endpoint::parse(s);
+        }
+        return Ok(ogm_daemon::run(opts, shutdown_signal()).await?);
+    }
+    client(cli).await.map(|()| Ended::Stopped)
+}
+
+async fn client(cli: Cli) -> Result {
     // Commands that do not need the API.
     match &cli.cmd {
-        Cmd::Daemon {
-            cmd: DaemonCmd::Run,
-        } => {
-            let mut opts = DaemonOptions::new(scope(&cli))?;
-            ogm_daemon::prepare(scope(&cli), &opts.paths)?;
-            if let Some(s) = &cli.socket {
-                opts.endpoint = Endpoint::parse(s);
-            }
-            return Ok(ogm_daemon::run(opts, shutdown_signal()).await?);
-        }
         Cmd::Service { cmd } => {
             match cmd {
                 ServiceCmd::Install => {
@@ -290,8 +318,9 @@ async fn run(cli: Cli) -> Result {
         }
         Cmd::Agent => return run_agent(&cli).await,
         Cmd::UdevRules => {
+            let paths = Paths::new(scope(&cli))?;
             // Prefer the daemon's view (the plugins it actually loaded).
-            let manifests = match connect(&cli).await {
+            let mut manifests: Vec<_> = match connect(&cli).await {
                 Ok(api) => api
                     .plugins()
                     .await?
@@ -300,11 +329,17 @@ async fn run(cli: Cli) -> Result {
                     .collect(),
                 Err(_) => {
                     // The plugin libraries this daemon would load (their manifests only).
-                    let paths = Paths::new(scope(&cli))?;
                     let cfg = ogm_core::MainConfig::load(&paths.main_config())?;
                     ogm_plugins::available_manifests(&cfg.plugins, Some(&paths.data_dir))
                 }
             };
+            // And those that can be installed: that must not need an administrator.
+            for known in ogm_store::known_manifests(Some(&paths.data_dir)) {
+                if !manifests.iter().any(|m| m.id == known.id) {
+                    manifests.push(known);
+                }
+            }
+            manifests.sort_by(|a, b| a.id.cmp(&b.id));
             print!("{}", ogm_platform::udev::rules(&manifests));
             return Ok(());
         }
@@ -544,6 +579,10 @@ async fn command(cli: &Cli, api: &dyn Api) -> Result {
             }
             Cmd::Actions { cmd } => actions::run(api, cmd, cli.json).await?,
             Cmd::Mixer { cmd } => mixer::run(api, cmd, cli.json).await?,
+            Cmd::Plugin { cmd } => plugin::run(api, cmd, cli.json).await?,
+            Cmd::Daemon {
+                cmd: DaemonCmd::Restart,
+            } => plugin::restart(api).await?,
             Cmd::Daemon { .. } | Cmd::Service { .. } | Cmd::UdevRules | Cmd::Paths | Cmd::Agent => {
                 unreachable!()
             }
