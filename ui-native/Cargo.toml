@@ -49,7 +49,7 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 raw-window-handle = "0.6"
 wayland-client = { version = "0.31", features = ["system"] }
 wayland-protocols = { version = "0.32", features = ["client", "staging"] }
-zbus = { version = "5.19", default-features = false, features = ["async-io"] }
+zbus = { version = "6.9", default-features = false, features = ["default-rt", "proxy", "service"] }
 
 [target.'cfg(target_family = "wasm")'.dependencies]
 wasm-bindgen = "0.2"

@@ -15,8 +15,8 @@ use futures::channel::mpsc::UnboundedSender;
 use zbus::fdo::{DBusProxy, RequestNameFlags};
 use zbus::names::BusName;
 use zbus::object_server::SignalEmitter;
-use zbus::zvariant::{ObjectPath, OwnedValue, StructureBuilder, Type, Value};
-use zbus::{Connection, interface, proxy};
+use zbus::zvariant::Type;
+use zbus::{Connection, ObjectPath, OwnedVariant, Structure, Variant, interface, proxy};
 
 use super::Tray;
 use crate::desktop::instance::Show;
@@ -45,15 +45,15 @@ async fn run(tray: &Tray, events: UnboundedSender<Event>) -> zbus::Result<()> {
         events: events.clone(),
         token: Mutex::default(),
     };
-    let connection = zbus::connection::Builder::session()?
-        .serve_at(ITEM, item)?
-        .serve_at(MENU, Menu { events })?
+    let connection = zbus::connection::Builder::session()
+        .serve_at(ITEM, item)
+        .serve_at(MENU, Menu { events })
         .build()
         .await?;
     // A name of the item's own, as the specification asks for.
     let name = format!("org.kde.StatusNotifierItem-{}-1", std::process::id());
     connection
-        .request_name_with_flags(name.as_str(), RequestNameFlags::DoNotQueue.into())
+        .request_name_with_flags(name.as_str(), RequestNameFlags::DO_NOT_QUEUE)
         .await?;
 
     let bus = DBusProxy::new(&connection).await?;
@@ -216,11 +216,11 @@ impl Item {
 /// The entries, by their ids; 0 is the menu itself.
 const ENTRIES: [(i32, &str); 2] = [(1, "Show"), (2, "Quit")];
 
-type Properties = HashMap<String, OwnedValue>;
+type Properties = HashMap<String, OwnedVariant>;
 
 /// An entry as it is sent: id, properties, and the entries below it.
 #[derive(Debug, serde::Serialize, Type)]
-struct Layout(i32, Properties, Vec<OwnedValue>);
+struct Layout(i32, Properties, Vec<OwnedVariant>);
 
 struct Menu {
     events: UnboundedSender<Event>,
@@ -234,7 +234,7 @@ fn properties(id: i32) -> Option<Properties> {
     } else {
         ("label", ENTRIES.iter().find(|(i, _)| *i == id)?.1)
     };
-    let value = OwnedValue::try_from(Value::from(value)).ok()?;
+    let value = OwnedVariant::try_from(Variant::from(value)).ok()?;
     Some(HashMap::from([(name.to_owned(), value)]))
 }
 
@@ -251,13 +251,13 @@ impl Menu {
         let mut children = Vec::new();
         if parent_id == 0 && recursion_depth != 0 {
             for (id, _) in ENTRIES {
-                let entry = StructureBuilder::new()
+                let entry = Structure::builder()
                     .add_field(id)
                     .add_field(properties(id).unwrap_or_default())
-                    .add_field(Vec::<Value<'_>>::new())
+                    .add_field(Vec::<Variant<'_>>::new())
                     .build()
                     .map_err(|e| zbus::fdo::Error::Failed(e.to_string()))?;
-                let entry = OwnedValue::try_from(Value::from(entry));
+                let entry = OwnedVariant::try_from(Variant::from(entry));
                 children.push(entry.map_err(|e| zbus::fdo::Error::Failed(e.to_string()))?);
             }
         }
@@ -275,12 +275,12 @@ impl Menu {
         all.collect()
     }
 
-    fn get_property(&self, id: i32, name: &str) -> zbus::fdo::Result<OwnedValue> {
+    fn get_property(&self, id: i32, name: &str) -> zbus::fdo::Result<OwnedVariant> {
         let property = properties(id).and_then(|mut p| p.remove(name));
         property.ok_or_else(|| zbus::fdo::Error::InvalidArgs(format!("no `{name}` of {id}")))
     }
 
-    fn event(&self, id: i32, event_id: &str, _data: Value<'_>, _timestamp: u32) {
+    fn event(&self, id: i32, event_id: &str, _data: Variant<'_>, _timestamp: u32) {
         if event_id != "clicked" {
             return;
         }
@@ -292,7 +292,7 @@ impl Menu {
         let _ = self.events.unbounded_send(event);
     }
 
-    fn event_group(&self, events: Vec<(i32, String, OwnedValue, u32)>) -> Vec<i32> {
+    fn event_group(&self, events: Vec<(i32, String, OwnedVariant, u32)>) -> Vec<i32> {
         for (id, event, data, time) in events {
             self.event(id, &event, data.into(), time);
         }
@@ -359,9 +359,9 @@ mod tests {
         assert!(menu.get_layout(7, -1, Vec::new()).is_err());
         assert_eq!(menu.get_group_properties(Vec::new(), Vec::new()).len(), 3);
 
-        menu.event(2, "hovered", Value::from(0), 0);
-        menu.event(2, "clicked", Value::from(0), 0);
-        menu.event(1, "clicked", Value::from(0), 0);
+        menu.event(2, "hovered", Variant::from(0), 0);
+        menu.event(2, "clicked", Variant::from(0), 0);
+        menu.event(1, "clicked", Variant::from(0), 0);
         assert_eq!(rx.try_recv().unwrap(), Event::Quit);
         assert_eq!(rx.try_recv().unwrap(), Event::Show(Show::default()));
         assert!(rx.try_recv().is_err());

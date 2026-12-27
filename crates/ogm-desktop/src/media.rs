@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use base64::Engine;
 use ogm_protocol::desktop::NowPlaying;
-use zbus::zvariant::{OwnedValue, Value};
+use zbus::{OwnedVariant, Variant};
 
 const PREFIX: &str = "org.mpris.MediaPlayer2.";
 const PATH: &str = "/org/mpris/MediaPlayer2";
@@ -17,7 +17,7 @@ const TIMEOUT: Duration = Duration::from_millis(700);
 /// Largest cover read.
 const MAX_ART: u64 = 4 * 1024 * 1024;
 
-type Properties = HashMap<String, OwnedValue>;
+type Properties = HashMap<String, OwnedVariant>;
 
 #[derive(Default)]
 pub struct Players {
@@ -159,7 +159,7 @@ fn text(p: &Properties, key: &str) -> String {
 /// A list of strings; some players send one string.
 fn list(p: &Properties, key: &str) -> Vec<String> {
     match p.get(key).map(|v| &**v) {
-        Some(Value::Array(a)) => a
+        Some(Variant::Array(a)) => a
             .iter()
             .filter_map(|v| v.downcast_ref::<String>().ok())
             .filter(|s| !s.is_empty())
@@ -258,10 +258,10 @@ mod tests {
             self.status.into()
         }
         #[zbus(property)]
-        fn metadata(&self) -> HashMap<String, Value<'static>> {
+        fn metadata(&self) -> HashMap<String, Variant<'static>> {
             HashMap::from([
-                ("xesam:title".into(), Value::from(self.title)),
-                ("xesam:artist".into(), Value::from(vec!["A", "B"])),
+                ("xesam:title".into(), Variant::from(self.title)),
+                ("xesam:artist".into(), Variant::from(vec!["A", "B"])),
             ])
         }
         fn play_pause(&self) {
@@ -284,11 +284,8 @@ mod tests {
                 calls: calls.clone(),
             };
             let bus = zbus::connection::Builder::session()
-                .unwrap()
                 .name(format!("{PREFIX}{name}"))
-                .unwrap()
                 .serve_at(PATH, fake)
-                .unwrap()
                 .build()
                 .await
                 .unwrap();
