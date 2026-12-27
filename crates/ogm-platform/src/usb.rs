@@ -124,7 +124,8 @@ mod imp {
     }
 }
 
-#[cfg(test)]
+// Linux only: this is how Linux lists USB devices, and Windows has no `:` in file names.
+#[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
 
