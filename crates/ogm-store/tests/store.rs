@@ -808,6 +808,10 @@ async fn from_a_file() {
 }
 
 #[tokio::test]
+#[cfg_attr(
+    not(target_os = "linux"),
+    ignore = "system files and their commands are for Linux"
+)]
 async fn extra_and_system_files() {
     let s = setup("extra");
     let c = s.online().await;
