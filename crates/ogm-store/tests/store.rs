@@ -848,7 +848,7 @@ async fn extra_and_system_files() {
     assert_eq!(std::fs::read(&staged).unwrap(), unit);
     let commands = done.todo[0].commands.join("\n");
     assert!(commands.contains(staged.to_str().unwrap()), "{commands}");
-    assert!(commands.contains("systemctl enable --now ogm-lamp.service"));
+    assert!(commands.contains("systemctl restart ogm-lamp.service"));
     assert_eq!(c.entry("lamp").await.installed.unwrap().todo, done.todo);
 
     // The same from somebody else: no commands that give their files root.

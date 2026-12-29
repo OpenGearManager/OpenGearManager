@@ -123,7 +123,9 @@ with the plugin, but does not run as root: it shows the commands that put them i
 (`ogm plugin list`, or the Plugins page). They end with:
 
 ```sh
-sudo systemctl enable --now ogm-nvidia-helper.socket
+sudo systemctl enable ogm-nvidia-helper.socket
+sudo systemctl stop ogm-nvidia-helper.service
+sudo systemctl restart ogm-nvidia-helper.socket   # also after an upgrade, when it ran already
 systemctl --user restart ogm      # the NVIDIA plugin connects to the helper on start
 ```
 
