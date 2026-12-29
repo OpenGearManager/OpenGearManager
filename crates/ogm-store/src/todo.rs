@@ -74,11 +74,20 @@ pub fn system_files(files: &[SystemFile], folder: &Path, ours: bool) -> Option<T
         } else {
             sockets
         };
-        commands.extend(
-            start
-                .iter()
-                .map(|u| format!("sudo systemctl enable --now {u}")),
-        );
+        // Restart and not `enable --now`: a unit that was already there (of an older version, or of
+        // a package that had it) stays as it was otherwise, and a socket whose file went away and
+        // came back does not listen any more.
+        for unit in start {
+            commands.push(format!("sudo systemctl enable {unit}"));
+            // A socket cannot start again while its service runs.
+            if let Some(stem) = unit.strip_suffix(".socket") {
+                let service = format!("{stem}.service");
+                if units.contains(&service.as_str()) {
+                    commands.push(format!("sudo systemctl stop {service}"));
+                }
+            }
+            commands.push(format!("sudo systemctl restart {unit}"));
+        }
     }
     commands.push("systemctl --user restart ogm".into());
     Some(Todo {
@@ -171,7 +180,9 @@ mod tests {
                 r"sudo install -Dm644 '/home/it'\''s me/x/ogm-none.service' /usr/lib/systemd/system/ogm-none.service",
                 r"sudo install -Dm644 '/home/it'\''s me/x/ogm-none.socket' /usr/lib/systemd/system/ogm-none.socket",
                 "sudo systemctl daemon-reload",
-                "sudo systemctl enable --now ogm-none.socket",
+                "sudo systemctl enable ogm-none.socket",
+                "sudo systemctl stop ogm-none.service",
+                "sudo systemctl restart ogm-none.socket",
                 "systemctl --user restart ogm",
             ]
         );
